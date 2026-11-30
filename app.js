@@ -3,14 +3,14 @@
   var API = (window.BREAD_CONFIG && window.BREAD_CONFIG.api) || '';
   var DEMO = !API;
   var INTRO = 'כל לחמי המחמצת נאפים בלי שמרים ובלי תוספות. כמות הלחמים מוגבלת, מה שאזל יחזור בשבוע הבא.';
-  var DEL = [['איסוף במכמורת', 'מ־9:00 בבוקר'], ['חלוקה במכמורת', '17:00–18:00'], ['חלוקה בגוש ויתקין', '18:00–19:00']];
+  var DEL = [['איסוף ממכמורת', 'מ־9:00 בבוקר'], ['חלוקה במכמורת', '17:00–18:00'], ['חלוקה בגוש ויתקין', '18:00–19:00']];
   var SL = ['לפרוס', 'לא לפרוס'];
   var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
   var GRAD = [['#a8642e', '#5a2e12'], ['#94552a', '#3d1f0c'], ['#b8642a', '#4f2a10'], ['#e2c48a', '#9a6230'], ['#a5531f', '#3d1f0c']];
 
   var app = document.getElementById('app');
   var S = null, loadError = false, skew = 0;
-  var q = {}, ch = {del: -1, slice: 0, pay: 0};
+  var q = {}, ch = {del: -1, slice: 0, pay: -1};
   var form = {name: '', phone: '', notes: ''};
   var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0;
   try { var saved = JSON.parse(localStorage.getItem('bread-me') || '{}'); form.name = saved.name || ''; form.phone = saved.phone || ''; } catch (e) {}
@@ -119,7 +119,7 @@
       '</div>' +
       '<fieldset class="f"><legend class="lb">איסוף או חלוקה <i class="req">*</i></legend><div class="choice del' + (errs.del ? ' bad' : '') + '">' + DEL.map(function (d, i) { return '<button type="button" class="ch" data-k="del" data-i="' + i + '" aria-pressed="' + (ch.del === i) + '"><i class="dot" aria-hidden="true"></i><span class="dl"><span>' + d[0] + '</span><small>' + d[1] + '</small></span></button>'; }).join('') + '</div>' + (errs.del ? '<p class="emsg">שדה חובה</p>' : '') + '</fieldset>' +
       '<fieldset class="f"><legend class="lb">לפרוס את הלחם?</legend><div class="seg2">' + SL.map(function (s, i) { return '<button type="button" data-k="slice" data-i="' + i + '" aria-pressed="' + (ch.slice === i) + '">' + s + '</button>'; }).join('') + '</div></fieldset>' +
-      '<fieldset class="f"><legend class="lb">איך תשלמו?</legend><div class="pay">' + PAY.map(function (s, i) { return '<button type="button" class="ch" data-k="pay" data-i="' + i + '" aria-pressed="' + (ch.pay === i) + '">' + s + '</button>'; }).join('') + '</div></fieldset>' +
+      '<fieldset class="f"><legend class="lb">איך תשלמו? <i class="req">*</i></legend><div class="pay' + (errs.pay ? ' bad' : '') + '">' + PAY.map(function (s, i) { return '<button type="button" class="ch" data-k="pay" data-i="' + i + '" aria-pressed="' + (ch.pay === i) + '">' + s + '</button>'; }).join('') + '</div>' + (errs.pay ? '<p class="emsg">שדה חובה</p>' : '') + '</fieldset>' +
       (notesOpen ? '<label class="f"><span class="lb">הערה</span><textarea data-f="notes" maxlength="300" placeholder="למשל: אגיע לאסוף בצהריים">' + esc(form.notes) + '</textarea></label>' : '<button type="button" class="lnk" data-notes="1">+ הוספת הערה</button>') +
       '<label class="hp" aria-hidden="true">אתר<input data-f="website" tabindex="-1" autocomplete="off"></label>' +
       '</div></section>' : '';
@@ -161,7 +161,7 @@
       return;
     }
     if (b.dataset.k) {
-      ch[b.dataset.k] = +b.dataset.i; if (b.dataset.k === 'del') errs.del = false; render();
+      ch[b.dataset.k] = +b.dataset.i; errs[b.dataset.k] = false; render();
       var nb2 = app.querySelector('[data-k="' + b.dataset.k + '"][data-i="' + b.dataset.i + '"]'); if (nb2) nb2.focus({preventScroll: true});
     }
   });
@@ -169,10 +169,10 @@
   function submit() {
     if (busy) return;
     var digits = form.phone.replace(/\D/g, '');
-    errs = {name: !form.name.trim(), phone: !digits ? 1 : (digits.length < 9 ? 2 : 0), del: ch.del < 0};
-    if (errs.name || errs.phone || errs.del) {
+    errs = {name: !form.name.trim(), phone: !digits ? 1 : (digits.length < 9 ? 2 : 0), del: ch.del < 0, pay: ch.pay < 0};
+    if (errs.name || errs.phone || errs.del || errs.pay) {
       render();
-      var f = app.querySelector('input.bad') || app.querySelector('.choice.bad .ch');
+      var f = app.querySelector('input.bad') || app.querySelector('.choice.bad .ch') || app.querySelector('.pay.bad .ch');
       if (f) { f.scrollIntoView({block: 'center', behavior: 'smooth'}); f.focus({preventScroll: true}); }
       return;
     }

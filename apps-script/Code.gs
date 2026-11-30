@@ -11,7 +11,7 @@
 var TZ = 'Asia/Jerusalem';
 var SH = {settings: 'הגדרות', menu: 'תפריט', orders: 'הזמנות'};
 var FIXED = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור'];
-var DELIVERY = ['איסוף במכמורת', 'חלוקה במכמורת', 'חלוקה בגוש ויתקין'];
+var DELIVERY = ['איסוף ממכמורת', 'חלוקה במכמורת', 'חלוקה בגוש ויתקין'];
 var SLICE = ['לפרוס', 'לא לפרוס'];
 var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
 var DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
@@ -90,7 +90,7 @@ function validate_(b) {
   if (o.phone.replace(/\D/g, '').length < 9) return {error: 'מספר טלפון לא תקין'};
   if (DELIVERY.indexOf(o.delivery) < 0) return {error: 'חסרה בחירת איסוף או חלוקה'};
   if (SLICE.indexOf(o.slice) < 0) o.slice = SLICE[0];
-  if (PAY.indexOf(o.pay) < 0) o.pay = PAY[0];
+  if (PAY.indexOf(o.pay) < 0) return {error: 'חסרה בחירת אמצעי תשלום'};
   // a leading = + - @ would turn the cell into a formula
   ['name', 'notes'].forEach(function (k) { if (/^[=+\-@]/.test(o[k])) o[k] = "'" + o[k]; });
   var n = 0;
