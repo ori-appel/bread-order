@@ -3,7 +3,7 @@
   var API = (window.BREAD_CONFIG && window.BREAD_CONFIG.api) || '';
   var DEMO = !API;
   var INTRO = 'כל לחמי המחמצת נאפים בלי שמרים ובלי תוספות. כמות הלחמים מוגבלת, מה שאזל יחזור בשבוע הבא.';
-  var DEL = [['איסוף ממכמורת', 'מ־9:00 בבוקר'], ['חלוקה במכמורת', '17:00–18:00'], ['חלוקה בגוש ויתקין', '18:00–19:00']];
+  var DEL = [['איסוף ממכמורת', 'מ־8:00 בבוקר'], ['חלוקה במכמורת', '17:00–18:00'], ['חלוקה בגוש ויתקין', '18:00–18:00']];
   var SL = ['לפרוס', 'לא לפרוס'];
   var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
   var GRAD = [['#a8642e', '#5a2e12'], ['#94552a', '#3d1f0c'], ['#b8642a', '#4f2a10'], ['#e2c48a', '#9a6230'], ['#a5531f', '#3d1f0c']];
@@ -64,7 +64,7 @@
   }
   function head() {
     return (DEMO ? '<div class="demo">מצב הדגמה: ההזמנות כאן לא נשמרות</div>' : '') +
-      '<header class="top"><img src="img/logo.png" alt="הלחם של השכן" width="122" height="44"><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b><span>איסוף מ־9:00 · חלוקה בערב</span></div></header>';
+      '<header class="top"><img src="img/logo.png" alt="הלחם של השכן" width="122" height="44"><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b><span>איסוף מ־8:00 · חלוקה בערב</span></div></header>';
   }
   function banner() {
     if (loadError) return '<div class="state" role="status"><b>משהו לא נטען</b>בדקו את החיבור ורעננו את הדף.</div>';
@@ -75,8 +75,9 @@
     return '<div class="state" role="status"><b>ההזמנות לאפייה הזו נסגרו</b>נתראה בהזמנות של השבוע הבא.</div>';
   }
   function whatsapp() {
-    if (!S || !S.whatsapp) return 'שאלות? כתבו לי בוואטסאפ';
-    var n = String(S.whatsapp).replace(/\D/g, '').replace(/^0/, '972');
+    var w = (S && S.whatsapp) || (window.BREAD_CONFIG && window.BREAD_CONFIG.whatsapp) || '';
+    if (!w) return 'שאלות? כתבו לי בוואטסאפ';
+    var n = String(w).replace(/\D/g, '').replace(/^0/, '972');
     return 'שאלות? <a href="https://wa.me/' + n + '" target="_blank" rel="noopener">כתבו לי בוואטסאפ</a>';
   }
   function payNote(p) {
@@ -90,7 +91,7 @@
     var lines = L.items.map(function (x) { return '<div><span>' + x.q + ' × ' + esc(x.full) + '</span><span>₪' + x.q * x.price + '</span></div>'; }).join('');
     return head() + '<div class="done"><div class="bigbag" aria-hidden="true"><i class="bag"></i></div>' +
       '<h3 tabindex="-1">תודה ' + esc(L.name.split(/\s+/)[0]) + ', ההזמנה נקלטה</h3>' +
-      '<p class="sub">' + (L.del === 0 ? 'הלחם שלך מחכה לך ב' + esc(S.bakeLabel) + ' מ־9:00. הכתובת תישלח בוואטסאפ.' : 'הלחם שלך נאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
+      '<p class="sub">' + (L.del === 0 ? 'הלחם שלך מחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. הכתובת תישלח בוואטסאפ.' : 'הלחם שלך נאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
       '<div class="rcpt"><div class="lines">' + lines + '</div><div class="tot"><span>סה״כ</span><span>₪' + L.total + '</span></div>' +
       '<dl class="kv"><dt>' + (L.del === 0 ? 'איסוף' : 'חלוקה') + '</dt><dd>' + esc(DEL[L.del][0] + ' · ' + DEL[L.del][1]) + '</dd><dt>פרוסה</dt><dd>' + SL[L.slice] + '</dd><dt>טלפון</dt><dd><bdi dir="ltr">' + esc(L.phone) + '</bdi></dd>' + (L.notes ? '<dt>הערה</dt><dd>' + esc(L.notes) + '</dd>' : '') + '</dl>' +
       '<div class="paynote">' + payNote(L.pay) + '</div></div>' +
@@ -205,7 +206,7 @@
   var zel = null, zi = -1;
   function zoomHTML(i) {
     var b = breads()[i], g = GRAD[i % GRAD.length];
-    return '<div class="zc" role="dialog" aria-modal="true" aria-label="' + esc(b.full) + '"><div class="pic" style="--c1:' + g[0] + ';--c2:' + g[1] + '">' +
+    return '<div class="zc" role="dialog" aria-modal="true" aria-label="' + esc(b.full) + '"><span class="grab" aria-hidden="true"></span><div class="pic" style="--c1:' + g[0] + ';--c2:' + g[1] + '">' +
       (b.img ? '<img src="img/' + esc(b.img) + '-big.jpg" alt="' + esc(b.full) + '">' : '<span class="zsoon">תמונה בקרוב</span>') +
       '<button type="button" class="x" data-zx="1" aria-label="סגירה">✕</button></div>' +
       '<div class="zb"><h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
@@ -221,8 +222,37 @@
         var nb = zel.querySelector('[data-a="' + b.dataset.a + '"]:not(:disabled)') || zel.querySelector('.zrow button:not(:disabled)') || zel.querySelector('.x'); nb.focus();
       });
       zel.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeZoom(); });
+      // phone: drag the sheet down to close it, like a native bottom sheet
+      var sy = 0, dy = 0, t0 = 0, drag = false;
+      var sheet = function () { return zel.querySelector('.zc'); };
+      zel.addEventListener('touchstart', function (e) {
+        var zc = sheet();
+        if (!zc || window.innerWidth >= 760 || zc.scrollTop > 0 || e.touches.length > 1) return;
+        sy = e.touches[0].clientY; dy = 0; t0 = Date.now(); drag = true; zc.style.transition = 'none';
+      }, {passive: true});
+      zel.addEventListener('touchmove', function (e) {
+        if (!drag) return;
+        var zc = sheet();
+        dy = e.touches[0].clientY - sy;
+        if (dy <= 0 || zc.scrollTop > 0) { dy = 0; zc.style.transform = ''; return; }
+        e.preventDefault();
+        zc.style.transform = 'translateY(' + dy + 'px)';
+        zel.style.background = 'rgba(27,20,16,' + (0.55 * Math.max(0, 1 - dy / 500)).toFixed(3) + ')';
+      }, {passive: false});
+      var endDrag = function () {
+        if (!drag) return;
+        drag = false;
+        var zc = sheet(), v = dy / Math.max(1, Date.now() - t0);
+        zc.style.transition = 'transform .22s ease';
+        if (dy > 110 || (v > 0.6 && dy > 60)) {
+          zc.style.transform = 'translateY(105%)';
+          setTimeout(closeZoom, 200);
+        } else { zc.style.transform = ''; zel.style.background = ''; }
+      };
+      zel.addEventListener('touchend', endDrag);
+      zel.addEventListener('touchcancel', endDrag);
     }
-    zel.innerHTML = zoomHTML(i); zel.style.display = ''; document.body.style.overflow = 'hidden'; zel.querySelector('.x').focus();
+    zel.innerHTML = zoomHTML(i); zel.style.display = ''; zel.style.background = ''; document.body.style.overflow = 'hidden'; zel.querySelector('.x').focus();
   }
   function closeZoom() {
     zel.style.display = 'none'; document.body.style.overflow = '';
