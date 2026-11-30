@@ -12,6 +12,9 @@
   var S = null, loadError = false, skew = 0;
   var q = {}, ch = {del: -1, slice: 0, pay: -1};
   var form = {name: '', phone: '', notes: ''};
+  var DEVICE = /iPad|Tablet/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'טאבלט' : (/Mobi|Android|iPhone|iPod/i.test(navigator.userAgent) ? 'טלפון' : 'מחשב');
+  var newSid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
+  var sid = newSid(), sentDraft = '';
   var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0;
   try { var saved = JSON.parse(localStorage.getItem('bread-me') || '{}'); form.name = saved.name || ''; form.phone = saved.phone || ''; } catch (e) {}
 
@@ -19,7 +22,7 @@
   var breads = function () { return (S && S.breads) || []; };
   var qty = function (b) { return q[b.name] || 0; };
   var tot = function () { var n = 0, t = 0; breads().forEach(function (b) { n += qty(b); t += qty(b) * b.price; }); return {n: n, t: t}; };
-  var canOrder = function () { return S && S.open && view === 'form'; };
+  var canOrder = function () { return S && S.open && !S.cached && view === 'form'; };
 
   // ---------- data ----------
   function demoState() {
@@ -33,20 +36,33 @@
         {name: 'כפרי', spec: 'אוורירי · 40% מלא · סובין', full: 'כפרי', desc: 'אוורירי ובהיר, בציפוי סובין. 40% קמחים מלאים.', price: 20, left: 0, img: 'kafri'},
         {name: 'חצי חצי', spec: 'צימוקים ואגוזי מלך', full: 'חצי חצי צימוקים ואגוזים', desc: '50% כוסמין מלא, עם צימוקים אוזבקים ואגוזי מלך.', price: 24, left: 3, img: ''}]};
   }
-  function load() {
+  var CK = 'bread-menu';
+  function load(first) {
     if (DEMO) { apply(demoState()); return; }
-    fetch(API + '?action=menu', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
+    var p = first && window.__menuP ? window.__menuP : fetch(API + '?action=menu', {cache: 'no-store'}).then(function (r) { return r.json(); });
+    p.then(function (d) {
       if (!d || !d.ok) throw new Error('bad');
       loadError = false; apply(d);
-    }).catch(function () { loadError = true; render(); });
+      try { localStorage.setItem(CK, JSON.stringify({t: Date.now(), d: d})); } catch (e) {}
+    }).catch(function () { if (!S) loadError = true; render(); });
+  }
+  // show last week's (or a minute ago's) menu instantly while the fresh one loads
+  function fromCache() {
+    try {
+      var c = JSON.parse(localStorage.getItem(CK) || 'null');
+      if (c && c.d && Date.now() - c.t < 7 * 864e5) { S = c.d; S.cached = true; skew = 0; }
+    } catch (e) {}
   }
   function apply(d) {
     S = d; skew = d.now ? d.now - Date.now() : 0;
     breads().forEach(function (b) { if (qty(b) > b.left) q[b.name] = b.left; });
     clearTimeout(openT);
-    if (!S.open && S.opensAt && S.opensAt > Date.now() + skew) {
-      var wait = S.opensAt - (Date.now() + skew) + 800;
+    var nowS = Date.now() + skew;
+    if (!S.open && S.opensAt && S.opensAt > nowS) {
+      var wait = S.opensAt - nowS + 800;
       if (wait < 2147483647) openT = setTimeout(load, wait);
+    } else if (!S.open && !S.soldOut && S.opensAt && S.opensAt <= nowS && (!S.closesAt || nowS < S.closesAt)) {
+      openT = setTimeout(load, 2500); // the sheet says it should be open: ask again shortly
     }
     render();
   }
@@ -179,12 +195,12 @@
     }
     var items = {}, snap = [];
     breads().forEach(function (b) { if (qty(b)) { items[b.name] = qty(b); snap.push({q: qty(b), full: b.full, price: b.price}); } });
-    var order = {name: form.name.trim(), phone: form.phone.trim(), delivery: DEL[ch.del][0], slice: SL[ch.slice], pay: PAY[ch.pay], notes: notesOpen ? form.notes.trim() : '', items: items,
+    var order = {sid: sid, device: DEVICE, name: form.name.trim(), phone: form.phone.trim(), delivery: DEL[ch.del][0], slice: SL[ch.slice], pay: PAY[ch.pay], notes: notesOpen ? form.notes.trim() : '', items: items,
       website: (app.querySelector('[data-f="website"]') || {}).value || ''};
     var done = function (total) {
       last = {name: order.name, phone: order.phone, del: ch.del, slice: ch.slice, pay: ch.pay, notes: order.notes, items: snap, total: total};
       try { localStorage.setItem('bread-me', JSON.stringify({name: order.name, phone: order.phone})); } catch (e) {}
-      busy = false; view = 'done'; q = {}; render(); window.scrollTo(0, 0);
+      busy = false; view = 'done'; q = {}; sentDraft = ''; sid = newSid(); render(); window.scrollTo(0, 0);
       var h = app.querySelector('.done h3'); if (h) h.focus({preventScroll: true});
     };
     busy = true; render();
@@ -259,6 +275,24 @@
     var t = app.querySelectorAll('.ph')[zi]; zi = -1; if (t) t.focus({preventScroll: true});
   }
 
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && view === 'form' && !busy) load(); });
-  render(); load();
+  // a cart that was started and not sent is reported once, when the page is hidden or closed
+  function sendDraft() {
+    if (DEMO || view !== 'form' || busy || !tot().n) return;
+    var items = {};
+    breads().forEach(function (b) { if (qty(b)) items[b.name] = qty(b); });
+    var d = {type: 'draft', sid: sid, device: DEVICE, name: form.name.trim(), phone: form.phone.trim(), items: items};
+    var key = JSON.stringify(d);
+    if (key === sentDraft) return;
+    sentDraft = key;
+    var body = JSON.stringify(d);
+    if (!(navigator.sendBeacon && navigator.sendBeacon(API, new Blob([body], {type: 'text/plain'})))) {
+      try { fetch(API, {method: 'POST', body: body, keepalive: true}); } catch (e) {}
+    }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) sendDraft();
+    else if (view === 'form' && !busy) load();
+  });
+  window.addEventListener('pagehide', sendDraft);
+  fromCache(); render(); load(true);
 })();
