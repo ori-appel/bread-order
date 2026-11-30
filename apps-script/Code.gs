@@ -1,55 +1,66 @@
 /**
  * הלחם של השכן: שרת ההזמנות.
- * מודבק פעם אחת בגיליון "הזמנות - הלחם של השכן" (הרחבות > Apps Script),
+ * מודבק בגיליון "הזמנות - הלחם של השכן" (הרחבות > Apps Script),
  * ונפרס כ־Web app (Execute as: Me, Who has access: Anyone).
  *
  * מה הוא עושה:
- *  - GET  ?action=menu  -> התפריט של השבוע, כמה נשארו מכל לחם, והאם ההזמנות פתוחות.
- *  - POST {order}       -> בודק מלאי בתוך נעילה, ורק אז רושם שורה בלשונית "הזמנות".
+ *  - GET  ?action=menu   -> התפריט של השבוע, כמה נשארו מכל לחם, והאם ההזמנות פתוחות.
+ *  - POST {order}        -> בודק מלאי בתוך נעילה, ורק אז רושם שורה בלשונית "הזמנות".
+ *  - POST {type:'draft'} -> סל שהתחיל ולא נשלח, נרשם בלשונית "לא הושלמו" (לא נוגע במלאי).
  * הוא לא מחזיר אף פעם שמות, טלפונים או הזמנות של אחרים.
+ *
+ * אחרי הדבקה של גרסה חדשה: מריצים פעם אחת את setup (בוחרים setup למעלה ולוחצים Run),
+ * ואז Deploy > Manage deployments > עיפרון > New version > Deploy.
  */
 var TZ = 'Asia/Jerusalem';
-var SH = {settings: 'הגדרות', menu: 'תפריט', orders: 'הזמנות'};
-var FIXED = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור'];
+var SH = {settings: 'הגדרות', menu: 'תפריט', orders: 'הזמנות', drafts: 'לא הושלמו', byBread: 'לפי לחם', week: 'השבוע'};
 var DELIVERY = ['איסוף ממכמורת', 'חלוקה במכמורת', 'חלוקה בגוש ויתקין'];
 var SLICE = ['לפרוס', 'לא לפרוס'];
 var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
+var DEVICES = ['טלפון', 'מחשב', 'טאבלט'];
 var DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+var CACHE_KEY = 'state-v2';
 
 function doGet(e) {
   try {
-    return json_(publicState_());
+    return json_(cachedState_());
   } catch (err) {
     return json_({ok: false, error: 'server', message: String(err)});
   }
 }
 
 function doPost(e) {
+  var body;
+  try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return json_({ok: false, error: 'invalid'}); }
+  if (body.website) return json_({ok: true}); // honeypot: bots fill hidden fields
+  if (body.type === 'draft') return json_(saveDraft_(body));
+  return json_(placeOrder_(body));
+}
+
+// ---------- orders ----------
+function placeOrder_(body) {
+  var o = validate_(body);
+  if (o.error) return {ok: false, error: 'invalid', message: o.error};
   var lock = LockService.getScriptLock();
+  // Every order waits its turn here, so two people can never buy the same last loaf.
+  if (!lock.tryLock(45000)) return {ok: false, error: 'busy'};
   try {
-    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    if (body.website) return json_({ok: true}); // honeypot: bots fill hidden fields
-    var o = validate_(body);
-    if (o.error) return json_({ok: false, error: 'invalid', message: o.error});
-
-    if (!lock.tryLock(30000)) return json_({ok: false, error: 'busy'});
     var st = state_();
-    if (!st.open) return json_({ok: false, error: 'closed', state: publicState_(st)});
-
+    if (!st.open) return {ok: false, error: 'closed', state: publicState_(st)};
     var byName = {};
     st.breads.forEach(function (b) { byName[b.name] = b; });
-    var short = [];
-    var total = 0;
+    var short = [], total = 0;
     Object.keys(o.items).forEach(function (name) {
       var b = byName[name];
-      if (!b) { short.push(name); return; }
-      if (o.items[name] > b.left) short.push(name);
+      if (!b || o.items[name] > b.left) { short.push(name); return; }
       total += o.items[name] * b.price;
     });
-    if (short.length) return json_({ok: false, error: 'stock', short: short, state: publicState_(st)});
-
+    if (short.length) {
+      saveDraft_({sid: o.sid, name: o.name, phone: o.phone, device: o.device, items: o.items, reason: 'אזל בזמן ההזמנה: ' + short.join(', ')}, true);
+      return {ok: false, error: 'stock', short: short, state: publicState_(st)};
+    }
     var sh = ss_().getSheetByName(SH.orders);
-    var header = ensureColumns_(sh, Object.keys(o.items));
+    var header = ensureColumns_(sh, Object.keys(o.items).concat(['מכשיר', 'מזהה']));
     var row = header.map(function (h) {
       switch (h) {
         case 'זמן': return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
@@ -62,53 +73,105 @@ function doPost(e) {
         case 'הערה': return o.notes;
         case 'סה״כ ₪': return total;
         case 'מקור': return 'אתר';
+        case 'מכשיר': return o.device;
+        case 'מזהה': return o.sid;
         default: return o.items[h] || '';
       }
     });
     sh.appendRow(row);
     SpreadsheetApp.flush();
-    return json_({ok: true, total: total, state: publicState_(state_())});
+    CacheService.getScriptCache().remove(CACHE_KEY);
+    removeDraft_(o.sid);
+    return {ok: true, total: total, state: publicState_(state_())};
   } catch (err) {
-    return json_({ok: false, error: 'server', message: String(err)});
+    return {ok: false, error: 'server', message: String(err)};
   } finally {
     try { lock.releaseLock(); } catch (e2) {}
   }
 }
 
 function validate_(b) {
-  var clean = function (s, max) { return String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max); };
   var o = {
-    name: clean(b.name, 60),
-    phone: clean(b.phone, 20).replace(/[^\d+]/g, ''),
-    delivery: clean(b.delivery, 40),
-    slice: clean(b.slice, 20),
-    pay: clean(b.pay, 20),
-    notes: clean(b.notes, 300),
-    items: {}
+    name: clean_(b.name, 60),
+    phone: clean_(b.phone, 20).replace(/[^\d+]/g, ''),
+    delivery: clean_(b.delivery, 40),
+    slice: clean_(b.slice, 20),
+    pay: clean_(b.pay, 20),
+    notes: clean_(b.notes, 300),
+    device: DEVICES.indexOf(b.device) >= 0 ? b.device : '',
+    sid: clean_(b.sid, 40),
+    items: items_(b.items)
   };
   if (!o.name) return {error: 'חסר שם'};
   if (o.phone.replace(/\D/g, '').length < 9) return {error: 'מספר טלפון לא תקין'};
   if (DELIVERY.indexOf(o.delivery) < 0) return {error: 'חסרה בחירת איסוף או חלוקה'};
   if (SLICE.indexOf(o.slice) < 0) o.slice = SLICE[0];
   if (PAY.indexOf(o.pay) < 0) return {error: 'חסרה בחירת אמצעי תשלום'};
-  // a leading = + - @ would turn the cell into a formula
-  ['name', 'notes'].forEach(function (k) { if (/^[=+\-@]/.test(o[k])) o[k] = "'" + o[k]; });
-  var n = 0;
-  var items = b.items || {};
-  Object.keys(items).forEach(function (k) {
-    var q = Math.floor(Number(items[k]));
-    if (q > 0 && q <= 20) { o.items[clean(k, 40)] = q; n += q; }
-  });
-  if (!n) return {error: 'לא נבחרו לחמים'};
+  if (!Object.keys(o.items).length) return {error: 'לא נבחרו לחמים'};
+  o.name = safe_(o.name); o.notes = safe_(o.notes);
   return o;
+}
+
+// ---------- unfinished carts ----------
+function saveDraft_(b, insideLock) {
+  var sid = clean_(b.sid, 40);
+  var items = items_(b.items);
+  if (!sid || !Object.keys(items).length) return {ok: true};
+  var lock = insideLock ? null : LockService.getDocumentLock();
+  if (lock && !lock.tryLock(5000)) return {ok: false, error: 'busy'};
+  try {
+    var sh = ss_().getSheetByName(SH.drafts) || makeDraftsSheet_();
+    var lines = Object.keys(items).map(function (k) { return items[k] + ' ' + k; }).join(', ');
+    var row = [Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'), bakeDate_(), safe_(clean_(b.name, 60)),
+      clean_(b.phone, 20).replace(/[^\d+]/g, ''), DEVICES.indexOf(b.device) >= 0 ? b.device : '', lines,
+      clean_(b.reason, 80) || 'יצא מהדף לפני ששלח', sid];
+    var r = findSid_(sh, sid);
+    if (r) sh.getRange(r, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
+    return {ok: true};
+  } catch (err) {
+    return {ok: false, error: 'server'};
+  } finally {
+    if (lock) try { lock.releaseLock(); } catch (e2) {}
+  }
+}
+
+function removeDraft_(sid) {
+  if (!sid) return;
+  var sh = ss_().getSheetByName(SH.drafts);
+  if (!sh) return;
+  var r = findSid_(sh, sid);
+  if (r) sh.deleteRow(r);
+}
+
+function findSid_(sh, sid) {
+  var n = sh.getLastRow();
+  if (n < 2) return 0;
+  var ids = sh.getRange(2, 8, n - 1, 1).getDisplayValues();
+  for (var i = ids.length - 1; i >= 0; i--) if (ids[i][0] === sid) return i + 2;
+  return 0;
+}
+
+// ---------- state ----------
+function cachedState_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get(CACHE_KEY);
+  if (hit) {
+    var s = JSON.parse(hit);
+    var now = Date.now();
+    var stale = (!s.open && s.opensAt && s.opensAt <= now && (!s.closesAt || now < s.closesAt)) ||
+      (s.open && s.closesAt && now >= s.closesAt);
+    if (!stale) { s.now = now; return s; }
+  }
+  var st = publicState_();
+  var ttl = 20;
+  if (!st.open && st.opensAt && st.opensAt > Date.now()) ttl = Math.max(1, Math.min(ttl, Math.floor((st.opensAt - Date.now()) / 1000)));
+  try { cache.put(CACHE_KEY, JSON.stringify(st), ttl); } catch (e) {}
+  return st;
 }
 
 function state_() {
   var ss = ss_();
-  var set = {};
-  ss.getSheetByName(SH.settings).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
-    if (r[0]) set[r[0].trim()] = String(r[1]).trim();
-  });
+  var set = settings_();
   var bakeDate = set['תאריך אפייה'];
   var now = new Date();
   var opens = parse_(set['פתיחה']);
@@ -117,32 +180,34 @@ function state_() {
   var open = mode === 'פתוח' ? true : mode === 'סגור' ? false :
     (!!opens && now >= opens && (!closes || now < closes));
 
-  // sold so far for this bake date, per bread column
-  var osh = ss.getSheetByName(SH.orders);
-  var data = osh.getDataRange().getDisplayValues();
-  var header = data[0] || [];
-  var sold = {};
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][1]).trim() !== bakeDate) continue;
-    for (var c = FIXED.length; c < header.length; c++) {
-      var q = Number(data[i][c]) || 0;
-      if (q) sold[header[c]] = (sold[header[c]] || 0) + q;
-    }
-  }
-  var breads = [];
+  var menu = [];
   ss.getSheetByName(SH.menu).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
     if (!r[0] || String(r[7]).trim() === 'לא') return;
-    var qty = Number(r[5]) || 0;
-    breads.push({
-      name: r[0].trim(), spec: r[1], full: r[2] || r[0], desc: r[3],
+    menu.push(r);
+  });
+  // sold so far for this bake date, per bread column (columns are found by their header name)
+  var data = ss.getSheetByName(SH.orders).getDataRange().getDisplayValues();
+  var header = data[0] || [];
+  var sold = {};
+  menu.forEach(function (r) {
+    var name = r[0].trim(), c = header.indexOf(name);
+    if (c < 0) return;
+    var s = 0;
+    for (var i = 1; i < data.length; i++) if (String(data[i][1]).trim() === bakeDate) s += Number(data[i][c]) || 0;
+    sold[name] = s;
+  });
+  var breads = menu.map(function (r) {
+    var name = r[0].trim();
+    return {
+      name: name, spec: r[1], full: r[2] || name, desc: r[3],
       price: Number(String(r[4]).replace(/[^\d.]/g, '')) || 0,
-      left: Math.max(0, qty - (sold[r[0].trim()] || 0)),
+      left: Math.max(0, (Number(r[5]) || 0) - (sold[name] || 0)),
       img: String(r[6] || '').trim()
-    });
+    };
   });
   var soldOut = breads.length > 0 && breads.every(function (b) { return b.left <= 0; });
   return {
-    open: open && !soldOut, soldOut: open && soldOut, mode: mode,
+    open: open && !soldOut, soldOut: open && soldOut,
     bakeDate: bakeDate, bakeLabel: label_(bakeDate),
     opensAt: opens ? opens.getTime() : null, opensLabel: opens ? whenLabel_(opens) : '',
     closesAt: closes ? closes.getTime() : null,
@@ -159,9 +224,19 @@ function publicState_(st) {
     bit: st.bit, paybox: st.paybox, whatsapp: st.whatsapp, notice: st.notice, now: Date.now()};
 }
 
+function settings_() {
+  var set = {};
+  ss_().getSheetByName(SH.settings).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
+    if (r[0]) set[r[0].trim()] = String(r[1]).trim();
+  });
+  return set;
+}
+function bakeDate_() { return settings_()['תאריך אפייה'] || ''; }
+
 function ensureColumns_(sh, names) {
-  var lastCol = Math.max(sh.getLastColumn(), FIXED.length);
+  var lastCol = Math.max(sh.getLastColumn(), 1);
   var header = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
+  while (header.length && !header[header.length - 1]) header.pop();
   names.forEach(function (n) {
     if (header.indexOf(n) < 0) {
       header.push(n);
@@ -171,6 +246,18 @@ function ensureColumns_(sh, names) {
   return header;
 }
 
+// ---------- helpers ----------
+function clean_(s, max) { return String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max); }
+function safe_(s) { return /^[=+\-@]/.test(s) ? "'" + s : s; } // a leading = + - @ would make the cell a formula
+function items_(raw) {
+  var out = {};
+  raw = raw || {};
+  Object.keys(raw).forEach(function (k) {
+    var q = Math.floor(Number(raw[k]));
+    if (q > 0 && q <= 20) out[clean_(k, 40)] = q;
+  });
+  return out;
+}
 function parse_(s) {
   if (!s) return null;
   var m = String(s).match(/(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/);
@@ -178,23 +265,72 @@ function parse_(s) {
   var p = function (x) { return ('0' + x).slice(-2); };
   return Utilities.parseDate(m[1] + '-' + p(m[2]) + '-' + p(m[3]) + ' ' + p(m[4] || 0) + ':' + (m[5] || '00'), TZ, 'yyyy-MM-dd HH:mm');
 }
-
 function label_(ymd) {
   var d = parse_(ymd);
   if (!d) return ymd || '';
   var dow = Number(Utilities.formatDate(d, TZ, 'u')) % 7; // 1=Mon..7=Sun
   return 'יום ' + DAYS[dow] + ' ' + Utilities.formatDate(d, TZ, 'd.M');
 }
-
 function whenLabel_(d) {
   var dow = Number(Utilities.formatDate(d, TZ, 'u')) % 7;
   return 'ביום ' + DAYS[dow] + ' ' + Utilities.formatDate(d, TZ, 'd.M') + ' ב־' + Utilities.formatDate(d, TZ, 'H:mm');
 }
-
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-function json_(o) {
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+// ---------- one-time setup (Run from the editor) ----------
+function setup() {
+  var ss = ss_();
+  makeDraftsSheet_();
+  ensureColumns_(ss.getSheetByName(SH.orders), ['מכשיר', 'מזהה']);
+
+  // "לפי לחם": per bread, how many were planned, ordered on the site, reserved by hand, and what is left
+  var sh = ss.getSheetByName(SH.byBread) || ss.insertSheet(SH.byBread, 1);
+  sh.clear();
+  sh.setRightToLeft(true);
+  sh.getRange(1, 1, 1, 6).setValues([['לחם', 'כמות השבוע', 'הוזמן באתר', 'שמירות ידניות', 'סה״כ הוזמן', 'נשארו']]);
+  sh.getRange('A2').setValue('סה״כ');
+  ['B', 'C', 'D', 'E', 'F'].forEach(function (c) { sh.getRange(c + '2').setFormula('=SUM(' + c + '3:' + c + '20)'); });
+  sh.getRange('A3').setFormula("=IFERROR(FILTER('תפריט'!A2:A,'תפריט'!A2:A<>\"\",'תפריט'!H2:H<>\"לא\"),\"\")");
+  var col = "N(+INDEX('הזמנות'!$A$2:$Z,0,MATCH($A{r},'הזמנות'!$1:$1,0)))";
+  var mine = "('הזמנות'!$B$2:$B=TO_TEXT('הגדרות'!$B$2))";
+  for (var r = 3; r <= 20; r++) {
+    var c2 = col.replace('{r}', r);
+    sh.getRange(r, 2, 1, 5).setFormulas([[
+      '=IF($A' + r + '="","",IFERROR(INDEX(\'תפריט\'!$F$2:$F,MATCH($A' + r + ',\'תפריט\'!$A$2:$A,0)),0))',
+      '=IF($A' + r + '="","",IFERROR(SUMPRODUCT(' + mine + "*('הזמנות'!$J$2:$J=\"אתר\")*" + c2 + '),0))',
+      '=IF($A' + r + '="","",IFERROR(SUMPRODUCT(' + mine + "*('הזמנות'!$J$2:$J<>\"אתר\")*" + c2 + '),0))',
+      '=IF($A' + r + '="","",C' + r + '+D' + r + ')',
+      '=IF($A' + r + '="","",B' + r + '-E' + r + ')'
+    ]]);
+  }
+  sh.getRange('H1').setFormula("=\"לאפייה של \"&'הגדרות'!B2");
+  styleHeader_(sh, 6);
+  sh.getRange(2, 1, 1, 6).setFontWeight('bold');
+  sh.setFrozenRows(2);
+  sh.setColumnWidth(1, 160);
+
+  // "השבוע": totals row sums only money and bread columns
+  var wk = ss.getSheetByName(SH.week);
+  if (wk) wk.getRange('A2').setFormula("=ARRAYFORMULA(IF(COLUMN('הזמנות'!A1:Z1)=1,\"סה״כ ל\"&'הגדרות'!B2,IF('הזמנות'!A1:Z1=\"מקור\",COUNTA(C3:C)&\" הזמנות\",IF(ISNUMBER(MATCH('הזמנות'!A1:Z1,{'תפריט'!A2:A;\"סה״כ ₪\"},0)),MMULT(SEQUENCE(1,ROWS(A3:A300),1,0),N(+A3:Z300)),\"\"))))");
+  CacheService.getScriptCache().remove(CACHE_KEY);
+}
+
+function makeDraftsSheet_() {
+  var ss = ss_();
+  var sh = ss.getSheetByName(SH.drafts);
+  if (sh) return sh;
+  sh = ss.insertSheet(SH.drafts);
+  sh.setRightToLeft(true);
+  sh.getRange(1, 1, 1, 8).setValues([['עדכון אחרון', 'תאריך אפייה', 'שם', 'טלפון', 'מכשיר', 'בסל', 'מה קרה', 'מזהה']]);
+  sh.getRange('A:D').setNumberFormat('@');
+  styleHeader_(sh, 8);
+  sh.setFrozenRows(1);
+  return sh;
+}
+
+function styleHeader_(sh, n) {
+  sh.getRange(1, 1, 1, n).setFontWeight('bold').setBackground('#f3e4c4');
 }
 
 /** להרצה ידנית מתוך העורך: בודק שהכול מחובר ומראה מה הדף יקבל. */

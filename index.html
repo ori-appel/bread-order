@@ -10,6 +10,13 @@
 <meta property="og:image" content="https://ori-appel.github.io/bread-order/img/og.jpg">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#f7efe2">
+<script src="config.js"></script>
+<script>
+// start loading the menu before anything else on the page
+(function(){var a=window.BREAD_CONFIG&&window.BREAD_CONFIG.api;if(a&&window.fetch){window.__menuP=fetch(a+'?action=menu',{cache:'no-store'}).then(function(r){return r.json()})}})();
+</script>
+<link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<link rel="preload" href="img/logo.png" as="image">
 <link rel="icon" href="img/bag.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Secular+One&display=swap" rel="stylesheet">
@@ -18,7 +25,6 @@
 <body>
 <div id="app" class="page" aria-live="polite"></div>
 <noscript><p style="padding:16px">כדי להזמין צריך להפעיל JavaScript בדפדפן.</p></noscript>
-<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
