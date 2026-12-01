@@ -3,7 +3,7 @@
   var API = (window.BREAD_CONFIG && window.BREAD_CONFIG.api) || '';
   var DEMO = !API;
   var CRUST = 'הלחמים נאפים עד לגוון עמוק.';
-  var INTRO = 'כל לחמי המחמצת נאפים בלי שמרים וחומרים משמרים. כמות הלחמים מוגבלת, מה שאזל יחזור בשבוע הבא.';
+  var INTRO = 'כל לחמי המחמצת נאפים בלי שמרים וחומרים משמרים. <span class="lim">כמות הלחמים מוגבלת, מה שאזל יחזור בשבוע הבא.</span>';
   var DEL = [['איסוף ממכמורת', 'מ־8:00 בבוקר'], ['חלוקה במכמורת', '17:00–18:00'], ['חלוקה בגוש ויתקין', '18:00–19:00']];
   var SL = ['לפרוס', 'לא לפרוס'];
   var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
@@ -93,7 +93,7 @@
   }
   function head(title) {
     return (DEMO ? '<div class="demo">מצב הדגמה: ההזמנות כאן לא נשמרות</div>' : '') +
-      '<header class="top"><div class="brand"><img src="img/logo-head.png" alt="הלחם של השכן" width="125" height="118">' + (title ? '<h1 class="ttl">הזמנת לחמי מחמצת</h1>' : '') + '</div><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b><span>איסוף מ־8:00 · חלוקה בערב</span></div></header>';
+      '<header class="top"><div class="brand"><img src="img/logo-head.png" alt="הלחם של השכן" width="125" height="118">' + (title ? '<h1 class="ttl">הזמנת לחמי מחמצת</h1>' : '') + '</div><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b></div></header>';
   }
   function banner() {
     if (loadError) return '<div class="state" role="status"><b>משהו לא נטען</b>בדקו את החיבור ורעננו את הדף.</div>';
@@ -174,7 +174,7 @@
       '<fieldset class="f"><legend class="lb">איסוף או חלוקה <i class="req">*</i></legend><div class="choice del' + (errs.del ? ' bad' : '') + '">' + DEL.map(function (d, i) { return '<button type="button" class="ch" data-k="del" data-i="' + i + '" aria-pressed="' + (ch.del === i) + '"><i class="dot" aria-hidden="true"></i><span class="dl"><span>' + d[0] + '</span><small>' + d[1] + '</small></span></button>'; }).join('') + '</div>' + (errs.del ? '<p class="emsg">שדה חובה</p>' : '') + '</fieldset>' +
       '<fieldset class="f"><legend class="lb">לפרוס את הלחם?</legend><div class="seg2">' + SL.map(function (s, i) { return '<button type="button" data-k="slice" data-i="' + i + '" aria-pressed="' + (ch.slice === i) + '">' + s + '</button>'; }).join('') + '</div></fieldset>' +
       '<fieldset class="f"><legend class="lb">איך תשלמו? <i class="req">*</i></legend><div class="pay' + (errs.pay ? ' bad' : '') + '">' + PAY.map(function (s, i) { return '<button type="button" class="ch" data-k="pay" data-i="' + i + '" aria-pressed="' + (ch.pay === i) + '">' + s + '</button>'; }).join('') + '</div>' + (errs.pay ? '<p class="emsg">שדה חובה</p>' : '') + '</fieldset>' +
-      (notesOpen ? '<label class="f"><span class="lb">הערה או רעיון לספיישל חדש</span><textarea data-f="notes" maxlength="300" placeholder="למשל: אגיע לאסוף בצהריים">' + esc(form.notes) + '</textarea></label>' : '<button type="button" class="lnk" data-notes="1">+ הוספת הערה/רעיון לספיישל חדש</button>') +
+      (notesOpen ? '<label class="f"><span class="lb">הערה או רעיון לספיישל חדש</span><textarea data-f="notes" maxlength="300">' + esc(form.notes) + '</textarea></label>' : '<button type="button" class="lnk" data-notes="1">+ הוספת הערה/רעיון לספיישל חדש</button>') +
       '<label class="hp" aria-hidden="true">אתר<input data-f="website" tabindex="-1" autocomplete="off"></label>' +
       '</div></section>' : '';
     var sum = breads().filter(qty).map(function (b) { return qty(b) + ' ' + esc(b.name); }).join(' · ');
