@@ -19,7 +19,7 @@ var SLICE = ['לפרוס', 'לא לפרוס'];
 var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
 var DEVICES = ['טלפון', 'מחשב', 'טאבלט'];
 var DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-var CACHE_KEY = 'state-v2';
+var CACHE_KEY = 'state-v3';
 
 function doGet(e) {
   try {
@@ -180,11 +180,21 @@ function state_() {
   var open = mode === 'פתוח' ? true : mode === 'סגור' ? false :
     (!!opens && now >= opens && (!closes || now < closes));
 
-  var menu = [];
-  ss.getSheetByName(SH.menu).getDataRange().getDisplayValues().slice(1).forEach(function (r) {
-    if (!r[0] || String(r[7]).trim() === 'לא') return;
-    menu.push(r);
+  // menu: the permanent breads (unless "בתפריט" says לא) and then the one special picked in settings
+  var special = String(set['ספיישל השבוע'] || '').trim();
+  var menu = [], specials = [];
+  var menuData = ss.getSheetByName(SH.menu).getDataRange().getDisplayValues();
+  var typeCol = (menuData[0] || []).map(function (h) { return String(h).trim(); }).indexOf('סוג');
+  var isSpecial = function (r) { return typeCol >= 0 && String(r[typeCol]).trim() === 'ספיישל'; };
+  menuData.slice(1).forEach(function (r) {
+    if (!r[0]) return;
+    if (isSpecial(r)) {
+      if (special && r[0].trim() === special) specials.push(r);
+    } else if (String(r[7]).trim() !== 'לא') {
+      menu.push(r);
+    }
   });
+  menu = menu.concat(specials);
   // sold so far for this bake date, per bread column (columns are found by their header name)
   var data = ss.getSheetByName(SH.orders).getDataRange().getDisplayValues();
   var header = data[0] || [];
@@ -202,7 +212,8 @@ function state_() {
       name: name, spec: r[1], full: r[2] || name, desc: r[3],
       price: Number(String(r[4]).replace(/[^\d.]/g, '')) || 0,
       left: Math.max(0, (Number(r[5]) || 0) - (sold[name] || 0)),
-      img: String(r[6] || '').trim()
+      img: String(r[6] || '').trim(),
+      special: isSpecial(r)
     };
   });
   var soldOut = breads.length > 0 && breads.every(function (b) { return b.left <= 0; });
@@ -282,6 +293,7 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 function setup() {
   var ss = ss_();
   makeDraftsSheet_();
+  var T = setupWeeklyMenu_();
   ensureColumns_(ss.getSheetByName(SH.orders), ['מכשיר', 'מזהה']);
 
   // "לפי לחם": per bread, how many were planned, ordered on the site, reserved by hand, and what is left
@@ -291,7 +303,7 @@ function setup() {
   sh.getRange(1, 1, 1, 6).setValues([['לחם', 'כמות השבוע', 'הוזמן באתר', 'שמירות ידניות', 'סה״כ הוזמן', 'נשארו']]);
   sh.getRange('A2').setValue('סה״כ');
   ['B', 'C', 'D', 'E', 'F'].forEach(function (c) { sh.getRange(c + '2').setFormula('=SUM(' + c + '3:' + c + '20)'); });
-  sh.getRange('A3').setFormula("=IFERROR(FILTER('תפריט'!A2:A,'תפריט'!A2:A<>\"\",'תפריט'!H2:H<>\"לא\"),\"\")");
+  sh.getRange('A3').setFormula("=IFERROR(FILTER('תפריט'!A2:A,'תפריט'!A2:A<>\"\",(('תפריט'!" + T + "2:" + T + "<>\"ספיישל\")*('תפריט'!H2:H<>\"לא\"))+('תפריט'!A2:A=IFERROR(VLOOKUP(\"ספיישל השבוע\",'הגדרות'!A:B,2,0),\"\"))),\"\")");
   var col = "N(+INDEX('הזמנות'!$A$2:$Z,0,MATCH($A{r},'הזמנות'!$1:$1,0)))";
   var mine = "('הזמנות'!$B$2:$B=TO_TEXT('הגדרות'!$B$2))";
   for (var r = 3; r <= 20; r++) {
@@ -315,6 +327,35 @@ function setup() {
   if (wk) wk.getRange('A2').setFormula("=ARRAYFORMULA(IF(COLUMN('הזמנות'!A1:Z1)=1,\"סה״כ ל\"&'הגדרות'!B2,IF('הזמנות'!A1:Z1=\"מקור\",COUNTA(C3:C)&\" הזמנות\",IF(ISNUMBER(MATCH('הזמנות'!A1:Z1,{'תפריט'!A2:A;\"סה״כ ₪\"},0)),MMULT(SEQUENCE(1,ROWS(A3:A300),1,0),N(+A3:Z300)),\"\"))))");
   CacheService.getScriptCache().remove(CACHE_KEY);
 }
+
+// "תפריט": a "סוג" column (קבוע / ספיישל), dropdowns for "בתפריט" and "סוג",
+// and in "הגדרות" a "ספיישל השבוע" row whose dropdown lists only the specials.
+function setupWeeklyMenu_() {
+  var ss = ss_();
+  var menu = ss.getSheetByName(SH.menu);
+  var header = ensureColumns_(menu, ['סוג', 'רשימת הספיישלים']);
+  var tc = header.indexOf('סוג') + 1, lc = header.indexOf('רשימת הספיישלים') + 1;
+  var T = col_(tc);
+  menu.getRange(2, lc).setFormula('=IFERROR(FILTER(A2:A,' + T + '2:' + T + '="ספיישל"),"")');
+  menu.getRange(1, tc).setFontWeight('bold').setBackground('#f3e4c4');
+  menu.getRange(1, lc).setFontWeight('bold').setBackground('#f3e4c4');
+  var n = 60;
+  var names = menu.getRange(2, 1, n, 1).getDisplayValues();
+  var types = menu.getRange(2, tc, n, 1).getDisplayValues();
+  menu.getRange(2, tc, n, 1).setValues(types.map(function (t, i) { return [names[i][0] && !t[0] ? 'קבוע' : t[0]]; }));
+  menu.getRange(2, tc, n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['קבוע', 'ספיישל'], true).setAllowInvalid(false).build());
+  menu.getRange(2, 8, n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['כן', 'לא'], true).setAllowInvalid(true).build());
+
+  var set = ss.getSheetByName(SH.settings);
+  var keys = set.getRange(1, 1, Math.max(set.getLastRow(), 1), 1).getDisplayValues().map(function (r) { return r[0].trim(); });
+  var row = keys.indexOf('ספיישל השבוע') + 1;
+  if (!row) { row = set.getLastRow() + 1; set.getRange(row, 1).setValue('ספיישל השבוע'); }
+  set.getRange(row, 2).setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInRange(menu.getRange(2, lc, n, 1), true).setAllowInvalid(false)
+    .setHelpText('בוחרים את הספיישל של השבוע. משאירים ריק כשאין ספיישל.').build());
+  return T;
+}
+function col_(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - m - 1) / 26; } return s; }
 
 function makeDraftsSheet_() {
   var ss = ss_();

@@ -34,7 +34,7 @@
         {name: 'זרעים', spec: '70% מלא · זרעים בפנים ובחוץ', full: 'זרעים 70% מלא', desc: 'עשיר ומלא בזרעים, מבפנים ומבחוץ.', price: 24, left: 2, img: 'seeds'},
         {name: 'זיתים', spec: 'זיתי קלמטה ושמן זית', full: 'זיתים ושמן זית', desc: 'לחם קליל עם זיתי קלמטה ושמן זית.', price: 24, left: 6, img: 'olive'},
         {name: 'כפרי', spec: 'אוורירי · 40% מלא · סובין', full: 'כפרי', desc: 'אוורירי ובהיר, בציפוי סובין. 40% קמחים מלאים.', price: 20, left: 0, img: 'kafri'},
-        {name: 'חצי חצי', spec: 'צימוקים ואגוזי מלך', full: 'חצי חצי צימוקים ואגוזים', desc: '50% כוסמין מלא, עם צימוקים אוזבקים ואגוזי מלך.', price: 24, left: 3, img: ''}]};
+        {name: 'חצי חצי', spec: 'צימוקים ואגוזי מלך', full: 'חצי חצי צימוקים ואגוזים', desc: '50% כוסמין מלא, עם צימוקים אוזבקים ואגוזי מלך.', price: 28, left: 3, img: '', special: true}]};
   }
   var CK = 'bread-menu';
   function load(first) {
@@ -123,9 +123,9 @@
     } else {
       items = list.map(function (b, i) {
         var out = b.left <= 0 && !qty(b);
-        return '<article class="p' + (out ? ' out' : '') + (qty(b) ? ' sel' : '') + '">' +
+        return '<article class="p' + (out ? ' out' : '') + (qty(b) ? ' sel' : '') + (b.special ? ' spc' : '') + '">' +
           '<button type="button" class="ph" data-z="' + i + '" aria-label="תמונה גדולה: ' + esc(b.full) + '" ' + photo(b, i) + '>' + (b.img ? '<img src="img/' + esc(b.img) + '.jpg" alt="" loading="lazy" width="240" height="240">' : '') + '<span class="zi" aria-hidden="true">⤢</span></button>' +
-          '<div class="tx"><h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
+          '<div class="tx">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
           '<div class="act">' + ctl(b, i) + '</div></article>';
       }).join('');
     }
@@ -225,7 +225,7 @@
     return '<div class="zc" role="dialog" aria-modal="true" aria-label="' + esc(b.full) + '"><span class="grab" aria-hidden="true"></span><div class="pic" style="--c1:' + g[0] + ';--c2:' + g[1] + '">' +
       (b.img ? '<img src="img/' + esc(b.img) + '-big.jpg" alt="' + esc(b.full) + '">' : '<span class="zsoon">תמונה בקרוב</span>') +
       '<button type="button" class="x" data-zx="1" aria-label="סגירה">✕</button></div>' +
-      '<div class="zb"><h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
+      '<div class="zb">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
   }
   function openZoom(i) {
     zi = i;
