@@ -158,10 +158,10 @@ button,a{-webkit-tap-highlight-color:transparent}
 
 /* ---------- desktop ---------- */
 @media (max-width:759px){
- .top{grid-template-columns:1fr;justify-items:center;text-align:center;gap:6px}
- .top img{grid-column:1;grid-row:1}
- .top .ttl{grid-column:1;grid-row:2}
- .top .when{grid-column:1;grid-row:3;justify-self:center;text-align:center}
+ .top{grid-template-columns:1fr;gap:6px}
+ .top img{grid-column:1;grid-row:1;justify-self:center}
+ .top .ttl{grid-column:1;grid-row:2;justify-self:stretch;text-align:right}
+ .top .when{grid-column:1;grid-row:3;justify-self:stretch;text-align:right}
 }
 @media (min-width:760px){
  .zc .grab{display:none}
