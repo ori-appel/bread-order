@@ -81,7 +81,7 @@ button,input,textarea{font-family:var(--fb)}
 .cta{width:100%;display:flex;justify-content:center;align-items:center;gap:10px;background:var(--acc2);color:#fff;border:0;border-radius:14px;height:54px;padding:0 18px;font:var(--fhw) 18px var(--fh);letter-spacing:var(--fls);cursor:pointer}
 .cta:hover{background:var(--acch)}
 .cta:disabled{background:#d8c8b0;color:#fffaf2;cursor:default}
-.cta .bag{width:13px;height:26px;transform:translateY(-1px) rotate(-90deg);margin-inline:6px}
+.cta .bag{width:13px;height:26px;transform:translateY(1.5px) rotate(-90deg);margin-inline:6px}
 .paylater{font-size:13px;color:var(--mut);text-align:center;margin:0}
 /* phone bottom bar */
 .bar2{position:fixed;inset-inline:0;bottom:0;z-index:4;padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(247,239,226,.94);backdrop-filter:blur(8px);border-top:1px solid var(--ln);display:flex;gap:12px;align-items:center;animation:up .25s ease both}
@@ -92,7 +92,7 @@ button,input,textarea{font-family:var(--fb)}
 .sumtxt{display:none}
 @keyframes up{from{transform:translateY(100%)}}
 .bag{display:inline-block;width:15px;height:28px;background:currentColor;-webkit-mask:var(--bagm) center/contain no-repeat;mask:var(--bagm) center/contain no-repeat;transform:rotate(-28deg);flex:none;transition:transform .25s}
-.cta:not(:disabled):hover .bag{transform:translateY(-1px) rotate(-80deg)}
+.cta:not(:disabled):hover .bag{transform:translateY(1.5px) rotate(-80deg)}
 .foot{padding:8px 16px 28px;text-align:center;font-size:13px;color:var(--mut)}
 /* confirmation */
 .done{padding:28px 16px 32px;display:grid;gap:16px;justify-items:center;text-align:center}
