@@ -304,14 +304,16 @@ function setup() {
   sh.getRange('A2').setValue('סה״כ');
   ['B', 'C', 'D', 'E', 'F'].forEach(function (c) { sh.getRange(c + '2').setFormula('=SUM(' + c + '3:' + c + '20)'); });
   sh.getRange('A3').setFormula("=IFERROR(FILTER('תפריט'!A2:A,'תפריט'!A2:A<>\"\",(('תפריט'!" + T + "2:" + T + "<>\"ספיישל\")*('תפריט'!H2:H<>\"לא\"))+('תפריט'!A2:A=IFERROR(VLOOKUP(\"ספיישל השבוע\",'הגדרות'!A:B,2,0),\"\"))),\"\")");
-  var col = "N(+INDEX('הזמנות'!$A$2:$Z,0,MATCH($A{r},'הזמנות'!$1:$1,0)))";
-  var mine = "('הזמנות'!$B$2:$B=TO_TEXT('הגדרות'!$B$2))";
+  // Sheets turns the bake date in "הזמנות" into a real date, while the settings cell may be text,
+  // so the settings value is turned into a date before comparing.
+  var col = "INDEX('הזמנות'!$A$2:$Z,0,MATCH($A{r},'הזמנות'!$1:$1,0))";
+  var day = "IF(ISNUMBER('הגדרות'!$B$2),'הגדרות'!$B$2,DATEVALUE('הגדרות'!$B$2))";
   for (var r = 3; r <= 20; r++) {
     var c2 = col.replace('{r}', r);
     sh.getRange(r, 2, 1, 5).setFormulas([[
       '=IF($A' + r + '="","",IFERROR(INDEX(\'תפריט\'!$F$2:$F,MATCH($A' + r + ',\'תפריט\'!$A$2:$A,0)),0))',
-      '=IF($A' + r + '="","",IFERROR(SUMPRODUCT(' + mine + "*('הזמנות'!$J$2:$J=\"אתר\")*" + c2 + '),0))',
-      '=IF($A' + r + '="","",IFERROR(SUMPRODUCT(' + mine + "*('הזמנות'!$J$2:$J<>\"אתר\")*" + c2 + '),0))',
+      '=IF($A' + r + '="","",IFERROR(SUMIFS(' + c2 + ",'הזמנות'!$B$2:$B," + day + ",'הזמנות'!$J$2:$J,\"אתר\"),0))",
+      '=IF($A' + r + '="","",IFERROR(SUMIFS(' + c2 + ",'הזמנות'!$B$2:$B," + day + ",'הזמנות'!$J$2:$J,\"<>אתר\"),0))",
       '=IF($A' + r + '="","",C' + r + '+D' + r + ')',
       '=IF($A' + r + '="","",B' + r + '-E' + r + ')'
     ]]);
@@ -324,6 +326,11 @@ function setup() {
 
   // "השבוע": totals row sums only money and bread columns
   var wk = ss.getSheetByName(SH.week);
+  if (wk) {
+    wk.getRange('A3').setFormula("=IFERROR(FILTER('הזמנות'!A2:Z,TO_TEXT('הזמנות'!B2:B)=TO_TEXT('הגדרות'!B2)),\"עוד אין הזמנות לתאריך הזה\")");
+    wk.getRange('A3:A').setNumberFormat('yyyy-mm-dd hh:mm');
+    wk.getRange('B3:B').setNumberFormat('yyyy-mm-dd');
+  }
   if (wk) wk.getRange('A2').setFormula("=ARRAYFORMULA(IF(COLUMN('הזמנות'!A1:Z1)=1,\"סה״כ ל\"&'הגדרות'!B2,IF('הזמנות'!A1:Z1=\"מקור\",COUNTA(C3:C)&\" הזמנות\",IF(ISNUMBER(MATCH('הזמנות'!A1:Z1,{'תפריט'!A2:A;\"סה״כ ₪\"},0)),MMULT(SEQUENCE(1,ROWS(A3:A300),1,0),N(+A3:Z300)),\"\"))))");
   CacheService.getScriptCache().remove(CACHE_KEY);
 }
