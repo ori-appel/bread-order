@@ -10,7 +10,7 @@ button,input,textarea{font-family:var(--fb)}
 /* header */
 .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;padding:14px 16px 12px}
 .brand{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-.top img{height:44px;width:auto;display:block;mix-blend-mode:multiply}
+.top img{height:36px;width:auto;display:block;mix-blend-mode:multiply}
 .when{text-align:left;line-height:1.25}
 .when b{display:block;font:var(--fhw) 17px var(--fh);letter-spacing:var(--fls)}
 .when span{font-size:13px;color:var(--mut)}
@@ -144,7 +144,7 @@ button,input,textarea{font-family:var(--fb)}
  .brand{gap:10px}
  .top{align-items:flex-end}
  .brand:has(.ttl)+.when{flex-basis:auto;text-align:left}
- .top{padding:24px 32px 16px}.top img{height:56px}
+ .top{padding:24px 32px 16px}.top img{height:44px}
  .when b{font-size:19px}
  .intro{padding:0 32px 24px;font-size:16px;border:0}
  .intro span{display:block;max-width:62ch}
