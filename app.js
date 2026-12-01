@@ -139,7 +139,7 @@
     var lines = L.items.map(function (x) { return '<div><span>' + x.q + ' × ' + esc(x.full) + '</span><span>₪' + x.q * x.price + '</span></div>'; }).join('');
     return head() + '<div class="done"><div class="bigbag" aria-hidden="true"><i class="bag"></i></div>' +
       '<h3 tabindex="-1">תודה ' + esc(L.name.split(/\s+/)[0]) + ', ההזמנה נקלטה</h3>' +
-      '<p class="sub">' + (L.del === 0 ? 'הלחם שלך יחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. הכתובת תישלח בוואטסאפ.' : 'הלחם שלך יאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
+      '<p class="sub">' + (L.del === 0 ? 'הלחם שלך יחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. ' + (L.pay === 0 ? 'משלמים במזומן? כתבו לי בוואטסאפ ונתאם מראש איפה ומתי.' : 'הכתובת תישלח בוואטסאפ.') : 'הלחם שלך יאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
       '<div class="rcpt"><div class="lines">' + lines + '</div><div class="tot"><span>סה״כ</span><span>₪' + L.total + '</span></div>' +
       '<dl class="kv"><dt>' + (L.del === 0 ? 'איסוף' : 'חלוקה') + '</dt><dd>' + esc(DEL[L.del][0] + ' · ' + DEL[L.del][1]) + '</dd><dt>פרוסה</dt><dd>' + SL[L.slice] + '</dd><dt>טלפון</dt><dd><bdi dir="ltr">' + esc(L.phone) + '</bdi></dd>' + (L.notes ? '<dt>הערה</dt><dd>' + esc(L.notes) + '</dd>' : '') + '</dl>' +
       '<div class="paynote">' + payNote(L.pay) + '</div></div>' + waButton(L) +
@@ -177,7 +177,7 @@
       '<button type="button" class="cta" data-go="1"' + (busy ? ' aria-busy="true" disabled' : '') + '><i class="bag" aria-hidden="true"></i>' + (busy ? 'שולח…' : 'להזמין') + '</button></div>' : '';
     patch(app, head() + '<p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
-      '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="112" height="120" loading="lazy"></footer>' + bar +
+      '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94" loading="lazy"></footer>' + bar +
       (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : ''));
   }
   // update the page in place: only what changed is touched, so photos don't reload
