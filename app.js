@@ -91,9 +91,9 @@
     var g = GRAD[i % GRAD.length];
     return 'style="--c1:' + g[0] + ';--c2:' + g[1] + '"';
   }
-  function head() {
+  function head(title) {
     return (DEMO ? '<div class="demo">מצב הדגמה: ההזמנות כאן לא נשמרות</div>' : '') +
-      '<header class="top"><img src="img/logo.png" alt="הלחם של השכן" width="122" height="44"><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b><span>איסוף מ־8:00 · חלוקה בערב</span></div></header>';
+      '<header class="top"><div class="brand"><img src="img/logo.png" alt="הלחם של השכן" width="122" height="44">' + (title ? '<h1 class="ttl">הזמנת לחמי מחמצת</h1>' : '') + '</div><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b><span>איסוף מ־8:00 · חלוקה בערב</span></div></header>';
   }
   function banner() {
     if (loadError) return '<div class="state" role="status"><b>משהו לא נטען</b>בדקו את החיבור ורעננו את הדף.</div>';
@@ -180,7 +180,7 @@
     var sum = breads().filter(qty).map(function (b) { return qty(b) + ' ' + esc(b.name); }).join(' · ');
     var bar = canOrder() && T.n ? '<div class="bar2"><div class="cnt"><b>₪' + T.t + '</b><span>' + (T.n === 1 ? 'לחם אחד' : T.n + ' לחמים') + '</span></div><span class="sumtxt">' + sum + '</span>' +
       '<button type="button" class="cta" data-go="1"' + (busy ? ' aria-busy="true" disabled' : '') + '><i class="bag" aria-hidden="true"></i>' + (busy ? 'שולח…' : 'להזמין') + '</button></div>' : '';
-    patch(app, head() + '<h1 class="ttl">הזמנת לחמי מחמצת</h1><p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
+    patch(app, head(true) + '<p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
       '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94" loading="lazy"></footer>' + bar +
       (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : ''));
