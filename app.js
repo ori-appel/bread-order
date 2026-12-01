@@ -130,7 +130,7 @@
     var lines = L.items.map(function (x) { return '<div><span>' + x.q + ' × ' + esc(x.full) + '</span><span>₪' + x.q * x.price + '</span></div>'; }).join('');
     return head() + '<div class="done"><div class="bigbag" aria-hidden="true"><i class="bag"></i></div>' +
       '<h3 tabindex="-1">תודה ' + esc(L.name.split(/\s+/)[0]) + ', ההזמנה נקלטה</h3>' +
-      '<p class="sub">' + (L.del === 0 ? 'הלחם שלך מחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. הכתובת תישלח בוואטסאפ.' : 'הלחם שלך ייאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
+      '<p class="sub">' + (L.del === 0 ? 'הלחם שלך יחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. הכתובת תישלח בוואטסאפ.' : 'הלחם שלך יאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
       '<div class="rcpt"><div class="lines">' + lines + '</div><div class="tot"><span>סה״כ</span><span>₪' + L.total + '</span></div>' +
       '<dl class="kv"><dt>' + (L.del === 0 ? 'איסוף' : 'חלוקה') + '</dt><dd>' + esc(DEL[L.del][0] + ' · ' + DEL[L.del][1]) + '</dd><dt>פרוסה</dt><dd>' + SL[L.slice] + '</dd><dt>טלפון</dt><dd><bdi dir="ltr">' + esc(L.phone) + '</bdi></dd>' + (L.notes ? '<dt>הערה</dt><dd>' + esc(L.notes) + '</dd>' : '') + '</dl>' +
       '<div class="paynote">' + payNote(L.pay) + '</div></div>' + waButton(L) +
@@ -166,10 +166,34 @@
     var sum = breads().filter(qty).map(function (b) { return qty(b) + ' ' + esc(b.name); }).join(' · ');
     var bar = canOrder() && T.n ? '<div class="bar2"><div class="cnt"><b>₪' + T.t + '</b><span>' + (T.n === 1 ? 'לחם אחד' : T.n + ' לחמים') + '</span></div><span class="sumtxt">' + sum + '</span>' +
       '<button type="button" class="cta" data-go="1"' + (busy ? ' aria-busy="true" disabled' : '') + '><i class="bag" aria-hidden="true"></i>' + (busy ? 'שולח…' : 'להזמין') + '</button></div>' : '';
-    app.innerHTML = head() + '<p class="intro"><span>' + INTRO + '</span></p>' + banner() +
+    patch(app, head() + '<p class="intro"><span>' + INTRO + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
       '<footer class="foot">' + whatsapp() + '</footer>' + bar +
-      (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : '');
+      (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : ''));
+  }
+  // update the page in place: only what changed is touched, so photos don't reload
+  // and the order bar doesn't slide in again on every tap
+  function patch(el, html) {
+    var t = document.createElement('div');
+    t.innerHTML = html;
+    morph(el, t);
+  }
+  function morph(a, b) {
+    var i;
+    if (a !== app) {
+      for (i = a.attributes.length - 1; i >= 0; i--) { var n = a.attributes[i].name; if (!b.hasAttribute(n)) a.removeAttribute(n); }
+      for (i = 0; i < b.attributes.length; i++) { var at = b.attributes[i]; if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); }
+      if (a.tagName === 'INPUT' && a.value !== (b.getAttribute('value') || '')) a.value = b.getAttribute('value') || '';
+    }
+    var ac = a.childNodes, bc = b.childNodes;
+    for (i = 0; i < bc.length; i++) {
+      var x = ac[i], y = bc[i];
+      if (!x) { a.appendChild(y.cloneNode(true)); continue; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
+      if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+      if (x.nodeType === 1) morph(x, y);
+    }
+    while (ac.length > bc.length) a.removeChild(a.lastChild);
   }
   function flash(m) { flashMsg = m; clearTimeout(flashT); flashT = setTimeout(function () { flashMsg = ''; var f = app.querySelector('.flash'); if (f) f.remove(); }, 6000); }
 
