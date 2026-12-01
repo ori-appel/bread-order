@@ -93,7 +93,8 @@ button,input,textarea{font-family:var(--fb)}
 .paylater{font-size:13px;color:var(--mut);text-align:center;margin:0}
 /* phone bottom bar */
 .bar2{position:fixed;inset-inline:0;bottom:0;z-index:4;padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(247,239,226,.94);backdrop-filter:blur(8px);border-top:1px solid var(--ln);display:flex;gap:12px;align-items:center;animation:up .25s ease both}
-.bar2 .cnt{line-height:1.2;white-space:nowrap}
+.bar2{flex-direction:row-reverse}
+.bar2 .cnt{line-height:1.2;white-space:nowrap;text-align:left}
 .bar2 .cnt b{display:block;font-size:32px;line-height:1}
 .bar2 .cnt span{font-size:13px;color:var(--mut)}
 .bar2 .cta{flex:1}
