@@ -2,6 +2,7 @@
   'use strict';
   var API = (window.BREAD_CONFIG && window.BREAD_CONFIG.api) || '';
   var DEMO = !API;
+  var CRUST = 'הקרום כהה בכוונה: הלחמים נאפים עד לגוון עמוק, שנותן להם פריכות וטעם.';
   var INTRO = 'כל לחמי המחמצת נאפים בלי שמרים ובלי תוספות. כמות הלחמים מוגבלת, מה שאזל יחזור בשבוע הבא.';
   var DEL = [['איסוף ממכמורת', 'מ־8:00 בבוקר'], ['חלוקה במכמורת', '17:00–18:00'], ['חלוקה בגוש ויתקין', '18:00–18:00']];
   var SL = ['לפרוס', 'לא לפרוס'];
@@ -174,7 +175,7 @@
     var sum = breads().filter(qty).map(function (b) { return qty(b) + ' ' + esc(b.name); }).join(' · ');
     var bar = canOrder() && T.n ? '<div class="bar2"><div class="cnt"><b>₪' + T.t + '</b><span>' + (T.n === 1 ? 'לחם אחד' : T.n + ' לחמים') + '</span></div><span class="sumtxt">' + sum + '</span>' +
       '<button type="button" class="cta" data-go="1"' + (busy ? ' aria-busy="true" disabled' : '') + '><i class="bag" aria-hidden="true"></i>' + (busy ? 'שולח…' : 'להזמין') + '</button></div>' : '';
-    patch(app, head() + '<p class="intro"><span>' + INTRO + '</span></p>' + banner() +
+    patch(app, head() + '<p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
       '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="112" height="120" loading="lazy"></footer>' + bar +
       (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : ''));
