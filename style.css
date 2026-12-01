@@ -120,9 +120,8 @@ button,input,textarea{font-family:var(--fb)}
 .paylink .cp{margin-inline-start:auto;border:1px solid var(--ln2);background:#fff;color:var(--acc2);border-radius:999px;padding:6px 12px;font:600 13px var(--fb);cursor:pointer}
 .payb{display:flex;align-items:center;justify-content:center;height:50px;border-radius:14px;background:var(--acc2);color:#fff!important;text-decoration:none;font:600 17px var(--fb)}
 .payb:hover{background:var(--acch)}
-.payb.bitb{background:#013339;color:#36E6EE!important;gap:10px}
+.payb.bitb{background:#013339;color:#36E6EE!important}
 .payb.bitb:hover{background:#024a52}
-.bitlogo{font:800 22px/1 'Arial Rounded MT Bold',Arial,sans-serif;font-style:normal;letter-spacing:-.5px;direction:ltr;color:#36E6EE}
 .pyh{margin:0;font-size:13px;color:var(--mut);text-align:center}
 .paynote{font-size:14px;background:var(--sesame);border-radius:12px;padding:12px 14px;color:#4a2a10}
 .back{font:600 15px var(--fb);background:transparent;border:1px solid var(--ln2);border-radius:999px;padding:0 18px;height:44px;color:#1b1410;cursor:pointer}

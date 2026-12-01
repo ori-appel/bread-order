@@ -147,7 +147,7 @@
     if (!url || !/^https:\/\//.test(url)) return '';
     var name = L.pay === 1 ? 'ביט' : 'פייבוקס';
     return '<div class="paylink"><div class="amt"><span>סכום לתשלום</span><b>₪' + L.total + '</b><button type="button" class="cp" data-copy="' + L.total + '">העתקת הסכום</button></div>' +
-      '<a class="payb' + (L.pay === 1 ? ' bitb' : '') + '" href="' + esc(url) + '" target="_blank" rel="noopener"><span>לתשלום ב' + name + '</span>' + (L.pay === 1 ? '<i class="bitlogo" aria-hidden="true">bit</i>' : '') + '</a>' +
+      '<a class="payb' + (L.pay === 1 ? ' bitb' : '') + '" href="' + esc(url) + '" target="_blank" rel="noopener"><span>לתשלום ב' + name + '</span>' + '</a>' +
       '<p class="pyh">ב' + name + ' מקלידים את הסכום בעצמכם: ₪' + L.total + '</p></div>';
   }
   function doneView() {
