@@ -176,7 +176,7 @@
       '<button type="button" class="cta" data-go="1"' + (busy ? ' aria-busy="true" disabled' : '') + '><i class="bag" aria-hidden="true"></i>' + (busy ? 'שולח…' : 'להזמין') + '</button></div>' : '';
     patch(app, head() + '<p class="intro"><span>' + INTRO + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
-      '<footer class="foot">' + whatsapp() + '</footer>' + bar +
+      '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="112" height="120" loading="lazy"></footer>' + bar +
       (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : ''));
   }
   // update the page in place: only what changed is touched, so photos don't reload
