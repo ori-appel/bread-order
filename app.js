@@ -93,7 +93,7 @@
   }
   function head(title) {
     return (DEMO ? '<div class="demo">מצב הדגמה: ההזמנות כאן לא נשמרות</div>' : '') +
-      '<header class="top"><div class="brand"><img src="img/logo-head.png" alt="הלחם של השכן" width="125" height="118">' + (title ? '<h1 class="ttl">הזמנת לחמי מחמצת</h1>' : '') + '</div><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b><span>איסוף מ־8:00 · חלוקה בערב</span></div></header>';
+      '<header class="top"><div class="brand"><img src="img/logo-head.png" alt="הלחם של השכן" width="125" height="118">' + (title ? '<h1 class="ttl">הזמנת לחמי מחמצת</h1>' : '') + '</div><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b>' + (title ? '<span>איסוף מ־8:00 · חלוקה בערב</span>' : '') + '</div></header>';
   }
   function banner() {
     if (loadError) return '<div class="state" role="status"><b>משהו לא נטען</b>בדקו את החיבור ורעננו את הדף.</div>';
