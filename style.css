@@ -23,7 +23,7 @@ button,input,textarea{font-family:var(--fb)}
 /* the weekly special: same card, a small tag and a slightly warmer background */
 .p.spc{background:#fcf4e6}
 .p.spc+.p,.p+.p.spc{border-top-style:dashed;border-top-color:var(--ln2)}
-.tag{display:inline-block;font:700 11.5px/1.6 var(--fb);color:var(--leaf);background:#e8ecd6;border-radius:999px;padding:0 8px;margin-bottom:2px}
+.tag{display:inline-block;justify-self:start;align-self:flex-start;width:max-content;font:700 11.5px/1.6 var(--fb);color:var(--leaf);background:#e8ecd6;border-radius:999px;padding:0 8px;margin-bottom:2px}
 .p.sel{background:linear-gradient(to left,var(--sesame),transparent 70%)}
 .ph{width:72px;height:72px;border-radius:12px;border:0;padding:0;overflow:hidden;position:relative;cursor:zoom-in;background:radial-gradient(ellipse at 35% 30%,var(--c1),var(--c2))}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}

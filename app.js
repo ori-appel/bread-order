@@ -74,6 +74,14 @@
     if (!qty(b)) return '<button type="button" class="add" data-a="+" data-b="' + i + '" aria-label="הוספת ' + esc(b.full) + '"><span class="pl" aria-hidden="true">+</span><span class="t">הוספה</span></button>';
     return '<div class="stp"><button type="button" data-a="+" data-b="' + i + '" aria-label="עוד ' + esc(b.full) + '"' + (qty(b) < b.left ? '' : ' disabled') + '>+</button><output aria-live="polite">' + qty(b) + '</output><button type="button" data-a="-" data-b="' + i + '" aria-label="פחות ' + esc(b.full) + '">−</button></div>';
   }
+  // "kafri" -> img/kafri.jpg + img/kafri-big.jpg (prepared sizes)
+  // "rye.jpg" -> img/rye.jpg for both (a photo uploaded as is); a full https link is used as is
+  function imgSrc(v, big) {
+    v = String(v).trim();
+    if (/^https:\/\//i.test(v)) return v;
+    if (/\.(jpe?g|png|webp)$/i.test(v)) return 'img/' + v;
+    return 'img/' + v + (big ? '-big' : '') + '.jpg';
+  }
   function photo(b, i) {
     var g = GRAD[i % GRAD.length];
     return 'style="--c1:' + g[0] + ';--c2:' + g[1] + '"';
@@ -147,7 +155,7 @@
       items = list.map(function (b, i) {
         var out = b.left <= 0 && !qty(b);
         return '<article class="p' + (out ? ' out' : '') + (qty(b) ? ' sel' : '') + (b.special ? ' spc' : '') + '">' +
-          '<button type="button" class="ph" data-z="' + i + '" aria-label="תמונה גדולה: ' + esc(b.full) + '" ' + photo(b, i) + '>' + (b.img ? '<img src="img/' + esc(b.img) + '.jpg" alt="" loading="lazy" width="240" height="240">' : '') + '<span class="zi" aria-hidden="true">⤢</span></button>' +
+          '<button type="button" class="ph" data-z="' + i + '" aria-label="תמונה גדולה: ' + esc(b.full) + '" ' + photo(b, i) + '>' + (b.img ? '<img src="' + esc(imgSrc(b.img, false)) + '" alt="" loading="lazy" width="240" height="240">' : '') + '<span class="zi" aria-hidden="true">⤢</span></button>' +
           '<div class="tx">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
           '<div class="act">' + ctl(b, i) + '</div></article>';
       }).join('');
@@ -270,7 +278,7 @@
   function zoomHTML(i) {
     var b = breads()[i], g = GRAD[i % GRAD.length];
     return '<div class="zc" role="dialog" aria-modal="true" aria-label="' + esc(b.full) + '"><span class="grab" aria-hidden="true"></span><div class="pic" style="--c1:' + g[0] + ';--c2:' + g[1] + '">' +
-      (b.img ? '<img src="img/' + esc(b.img) + '-big.jpg" alt="' + esc(b.full) + '">' : '<span class="zsoon">תמונה בקרוב</span>') +
+      (b.img ? '<img src="' + esc(imgSrc(b.img, true)) + '" alt="' + esc(b.full) + '">' : '<span class="zsoon">תמונה בקרוב</span>') +
       '<button type="button" class="x" data-zx="1" aria-label="סגירה">✕</button></div>' +
       '<div class="zb">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
   }
