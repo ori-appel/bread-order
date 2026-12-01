@@ -137,7 +137,7 @@
   function doneView() {
     var L = last;
     var lines = L.items.map(function (x) { return '<div><span>' + x.q + ' × ' + esc(x.full) + '</span><span>₪' + x.q * x.price + '</span></div>'; }).join('');
-    return head() + '<div class="done"><img class="bman" src="img/breadman.png" alt="" width="130" height="202">' +
+    return head() + '<div class="done"><img class="bman" src="img/breadman.png" alt="" width="62" height="96">' +
       '<h3 tabindex="-1">תודה ' + esc(L.name.split(/\s+/)[0]) + ', ההזמנה נקלטה</h3>' +
       '<p class="sub">' + (L.del === 0 ? 'הלחם שלך יחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. ' + (L.pay === 0 ? 'משלמים במזומן? כתבו לי בוואטסאפ ונתאם מראש איפה ומתי.' : 'הכתובת תישלח בוואטסאפ.') : 'הלחם שלך יאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
       '<div class="rcpt"><div class="lines">' + lines + '</div><div class="tot"><span>סה״כ</span><span>₪' + L.total + '</span></div>' +
