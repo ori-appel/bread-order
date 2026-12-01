@@ -307,12 +307,14 @@
   function openZoom(i) {
     zi = i;
     if (!zel) {
-      zel = document.createElement('div'); zel.className = 'zoom'; document.body.appendChild(zel);
+      zel = document.createElement('div'); zel.className = 'zoom'; zel.tabIndex = -1; document.body.appendChild(zel);
       zel.addEventListener('click', function (e) {
         if (e.target === zel || e.target.closest('[data-zx]')) return closeZoom();
         var b = e.target.closest('button[data-a]'); if (!b) return;
         bump(zi, b.dataset.a); render(); patch(zel, zoomHTML(zi));
-        var nb = zel.querySelector('[data-a="' + b.dataset.a + '"]:not(:disabled)') || zel.querySelector('.zrow button:not(:disabled)') || zel.querySelector('.x'); nb.focus();
+        var nb = zel.querySelector('[data-a="' + b.dataset.a + '"]:not(:disabled)') || zel.querySelector('.zrow button:not(:disabled)') || zel.querySelector('.x');
+        // keep keyboard users in place; after a tap/click, refocusing would draw a focus ring around the new button
+        if (e.detail === 0) nb.focus(); else zel.focus({preventScroll: true});
       });
       zel.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeZoom(); });
       // phone: drag the sheet down to close it, like a native bottom sheet
