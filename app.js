@@ -184,11 +184,11 @@
   function patch(el, html) {
     var t = document.createElement('div');
     t.innerHTML = html;
-    morph(el, t);
+    morph(el, t, true);
   }
-  function morph(a, b) {
+  function morph(a, b, root) {
     var i;
-    if (a !== app) {
+    if (!root) {
       for (i = a.attributes.length - 1; i >= 0; i--) { var n = a.attributes[i].name; if (!b.hasAttribute(n)) a.removeAttribute(n); }
       for (i = 0; i < b.attributes.length; i++) { var at = b.attributes[i]; if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value); }
       if (a.tagName === 'INPUT' && a.value !== (b.getAttribute('value') || '')) a.value = b.getAttribute('value') || '';
@@ -289,7 +289,7 @@
       zel.addEventListener('click', function (e) {
         if (e.target === zel || e.target.closest('[data-zx]')) return closeZoom();
         var b = e.target.closest('button[data-a]'); if (!b) return;
-        bump(zi, b.dataset.a); render(); zel.innerHTML = zoomHTML(zi);
+        bump(zi, b.dataset.a); render(); patch(zel, zoomHTML(zi));
         var nb = zel.querySelector('[data-a="' + b.dataset.a + '"]:not(:disabled)') || zel.querySelector('.zrow button:not(:disabled)') || zel.querySelector('.x'); nb.focus();
       });
       zel.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeZoom(); });
