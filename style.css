@@ -157,6 +157,12 @@ button,a{-webkit-tap-highlight-color:transparent}
 @media (prefers-reduced-motion:reduce){.ptab{animation:none;transition:none}.zoom,.zc,.bar2,.done .bigbag,.done .bman{animation:none}.bag{transition:none}}
 
 /* ---------- desktop ---------- */
+@media (max-width:759px){
+ .top{grid-template-columns:1fr;justify-items:center;text-align:center;gap:6px}
+ .top img{grid-column:1;grid-row:1}
+ .top .ttl{grid-column:1;grid-row:2}
+ .top .when{grid-column:1;grid-row:3;justify-self:center;text-align:center}
+}
 @media (min-width:760px){
  .zc .grab{display:none}
  .zoom{place-items:center}.zc{max-width:420px;border-radius:22px;max-height:90%}.zc .pic{max-height:380px}
