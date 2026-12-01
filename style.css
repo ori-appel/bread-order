@@ -143,8 +143,6 @@ button,input,textarea{font-family:var(--fb)}
  .zoom{place-items:center}.zc{max-width:420px;border-radius:22px;max-height:90%}.zc .pic{max-height:380px}
  .top,.intro,.main,.foot{max-width:1080px;margin-inline:auto}
  .ttl{font-size:38px}
- .top .ttl{grid-column:1}
- .brand:has(.ttl)+.when{grid-row:2;align-self:center}
  .intro .lim{display:block}
  .top{padding:24px 32px 16px}.top img{height:44px}
  .when b{font-size:19px}
