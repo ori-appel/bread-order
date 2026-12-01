@@ -113,6 +113,16 @@ button,input,textarea{font-family:var(--fb)}
 .rcpt{width:100%;max-width:440px;text-align:start;background:var(--card2);border:1px solid var(--ln);border-radius:16px;padding:18px;display:grid;gap:12px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px;margin:0}
 .kv dt{color:var(--mut)}.kv dd{margin:0;font-weight:600}
+.paylink{width:100%;max-width:440px;display:grid;gap:10px;background:var(--card2);border:1px solid var(--ln);border-radius:16px;padding:14px}
+.paylink .amt{display:flex;align-items:center;gap:10px}
+.paylink .amt span{color:var(--mut);font-size:14px}
+.paylink .amt b{font-size:26px;font-weight:700;color:#1b1410}
+.paylink .cp{margin-inline-start:auto;border:1px solid var(--ln2);background:#fff;color:var(--acc2);border-radius:999px;padding:6px 12px;font:600 13px var(--fb);cursor:pointer}
+.payb{display:flex;align-items:center;justify-content:center;height:50px;border-radius:14px;background:var(--acc2);color:#fff!important;text-decoration:none;font:600 17px var(--fb)}
+.payb:hover{background:var(--acch)}
+.payb.bitb{background:#013339;color:#36E6EE!important}
+.payb.bitb:hover{background:#024a52}
+.pyh{margin:0;font-size:13px;color:var(--mut);text-align:center}
 .paynote{font-size:14px;background:var(--sesame);border-radius:12px;padding:12px 14px;color:#4a2a10}
 .back{font:600 15px var(--fb);background:transparent;border:1px solid var(--ln2);border-radius:999px;padding:0 18px;height:44px;color:#1b1410;cursor:pointer}
 .wab{width:100%;max-width:440px;display:flex;align-items:center;justify-content:center;gap:10px;height:54px;border-radius:14px;background:#1f8a4c;color:#fff;text-decoration:none;font:600 17px var(--fb)}

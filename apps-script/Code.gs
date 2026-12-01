@@ -225,7 +225,7 @@ function state_() {
     opensAt: opens ? opens.getTime() : null, opensLabel: opens ? whenLabel_(opens) : '',
     closesAt: closes ? closes.getTime() : null,
     breads: breads,
-    bit: set['מספר ביט'] || '', paybox: set['קישור פייבוקס'] || '',
+    bit: set['מספר ביט'] || '', bitLink: set['קישור ביט'] || '', paybox: set['קישור פייבוקס'] || '',
     whatsapp: set['וואטסאפ'] || '', notice: set['הודעה בדף'] || ''
   };
 }
@@ -234,7 +234,7 @@ function publicState_(st) {
   st = st || state_();
   return {ok: true, open: st.open, soldOut: st.soldOut, bakeDate: st.bakeDate, bakeLabel: st.bakeLabel,
     opensAt: st.opensAt, opensLabel: st.opensLabel, closesAt: st.closesAt, breads: st.breads,
-    bit: st.bit, paybox: st.paybox, whatsapp: st.whatsapp, notice: st.notice, now: Date.now()};
+    bit: st.bit, bitLink: st.bitLink, paybox: st.paybox, whatsapp: st.whatsapp, notice: st.notice, now: Date.now()};
 }
 
 function settings_() {
