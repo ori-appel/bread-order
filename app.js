@@ -157,7 +157,7 @@
       items = list.map(function (b, i) {
         var out = b.left <= 0 && !qty(b);
         return '<article class="p' + (out ? ' out' : '') + (qty(b) ? ' sel' : '') + (b.special ? ' spc' : '') + '">' +
-          '<button type="button" class="ph" data-z="' + i + '" aria-label="תמונה גדולה: ' + esc(b.full) + '" ' + photo(b, i) + '>' + (b.img ? '<img src="' + esc(imgSrc(b.img, false)) + '" alt="" loading="lazy" width="240" height="240">' : '') + '<span class="zi" aria-hidden="true">⤢</span></button>' +
+          '<button type="button" class="ph" data-z="' + i + '" aria-label="תמונה גדולה: ' + esc(b.full) + '" ' + photo(b, i) + '>' + (b.img ? '<img src="' + esc(imgSrc(b.img, false)) + '" alt="" loading="lazy" width="480" height="600">' : '') + '<span class="zi" aria-hidden="true">⤢</span></button>' +
           '<div class="tx">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
           '<div class="act">' + ctl(b, i) + '</div></article>';
       }).join('');

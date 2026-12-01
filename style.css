@@ -81,7 +81,7 @@ button,input,textarea{font-family:var(--fb)}
 .cta{width:100%;display:flex;justify-content:center;align-items:center;gap:10px;background:var(--acc2);color:#fff;border:0;border-radius:14px;height:54px;padding:0 18px;font:var(--fhw) 18px var(--fh);letter-spacing:var(--fls);cursor:pointer}
 .cta:hover{background:var(--acch)}
 .cta:disabled{background:#d8c8b0;color:#fffaf2;cursor:default}
-.cta .bag{width:13px;height:26px;transform:translateY(3px) rotate(-90deg);margin-inline:6px}
+.cta .bag{width:13px;height:26px;transform:translateY(-1px) rotate(-90deg);margin-inline:6px}
 .paylater{font-size:13px;color:var(--mut);text-align:center;margin:0}
 /* phone bottom bar */
 .bar2{position:fixed;inset-inline:0;bottom:0;z-index:4;padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(247,239,226,.94);backdrop-filter:blur(8px);border-top:1px solid var(--ln);display:flex;gap:12px;align-items:center;animation:up .25s ease both}
@@ -92,7 +92,7 @@ button,input,textarea{font-family:var(--fb)}
 .sumtxt{display:none}
 @keyframes up{from{transform:translateY(100%)}}
 .bag{display:inline-block;width:15px;height:28px;background:currentColor;-webkit-mask:var(--bagm) center/contain no-repeat;mask:var(--bagm) center/contain no-repeat;transform:rotate(-28deg);flex:none;transition:transform .25s}
-.cta:not(:disabled):hover .bag{transform:translateY(3px) rotate(-80deg)}
+.cta:not(:disabled):hover .bag{transform:translateY(-1px) rotate(-80deg)}
 .foot{padding:8px 16px 28px;text-align:center;font-size:13px;color:var(--mut)}
 /* confirmation */
 .done{padding:28px 16px 32px;display:grid;gap:16px;justify-items:center;text-align:center}
@@ -123,7 +123,9 @@ button,input,textarea{font-family:var(--fb)}
 .zb{padding:16px 18px 20px;display:grid;gap:8px}
 .zb h4{font-size:24px}
 .zb p{margin:0;color:#4a3a2c;font-size:15px}
-.zrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
+.zrow{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:8px}
+.zrow .tx{padding:0;flex:0 0 auto}
+.zrow .tx .pr b{font-size:20px}
 @keyframes zf{from{opacity:0}}@keyframes zu{from{transform:translateY(30px);opacity:0}}
 @media (prefers-reduced-motion:reduce){.zoom,.zc,.bar2,.done .bigbag,.done .bman{animation:none}.bag{transition:none}}
 
@@ -154,7 +156,8 @@ button,input,textarea{font-family:var(--fb)}
  .add{width:100%;height:42px;border-radius:999px;font-size:15px;font-weight:600;display:flex;gap:6px;justify-content:center}
  .add .t{display:inline}
  .add .pl{font-size:20px;font-weight:400}
- .stp{height:42px;justify-content:space-between;flex-direction:row}
+ .stp{height:42px;justify-content:space-between}
+ .zrow>.add,.zrow>.stp,.zrow>.so{flex:0 0 170px;width:170px}
  .so{display:block;text-align:center;height:42px;line-height:42px;border:1px dashed var(--ln2);border-radius:999px}
  .formw{background:var(--card2);border:1px solid var(--ln);border-radius:16px;padding:24px}
  .g2{grid-template-columns:1fr 1fr;gap:16px}
@@ -181,6 +184,5 @@ button,input,textarea{font-family:var(--fb)}
 .cta[aria-busy=true]{opacity:.8;cursor:progress}
 .foot a{color:var(--acc2);font-weight:600}
 .flogo{display:block;margin:24px auto 0;width:88px;height:auto;opacity:.9}
-@media (min-width:760px){.flogo{display:none}}
 .demo{background:#1b1410;color:#fffaf2;text-align:center;font-size:13px;padding:6px}
 @media (min-width:760px){.state{margin:0 auto 8px;max-width:1016px}.flash{inset-inline:auto;left:50%;transform:translateX(-50%);bottom:96px;max-width:520px}.page:has(.bar2){padding-bottom:110px}}
