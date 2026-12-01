@@ -179,5 +179,7 @@ button,input,textarea{font-family:var(--fb)}
 .skel .ph,.skel .tx h4,.skel .tx .sp{background:#efe3cf;color:transparent;border-radius:8px}
 .cta[aria-busy=true]{opacity:.8;cursor:progress}
 .foot a{color:var(--acc2);font-weight:600}
+.flogo{display:block;margin:28px auto 4px;width:112px;height:auto;opacity:.9}
+@media (min-width:760px){.flogo{display:none}}
 .demo{background:#1b1410;color:#fffaf2;text-align:center;font-size:13px;padding:6px}
 @media (min-width:760px){.state{margin:0 auto 8px;max-width:1016px}.flash{inset-inline:auto;left:50%;transform:translateX(-50%);bottom:96px;max-width:520px}.page{padding-bottom:110px}}
