@@ -3,7 +3,7 @@
   var API = (window.BREAD_CONFIG && window.BREAD_CONFIG.api) || '';
   var DEMO = !API;
   var CRUST = 'הלחמים נאפים עד לגוון עמוק.';
-  var INTRO = 'כל לחמי המחמצת נאפים בלי שמרים ובלי תוספות. כמות הלחמים מוגבלת, מה שאזל יחזור בשבוע הבא.';
+  var INTRO = 'כל לחמי המחמצת נאפים בלי שמרים וחומרים משמרים. כמות הלחמים מוגבלת, מה שאזל יחזור בשבוע הבא.';
   var DEL = [['איסוף ממכמורת', 'מ־8:00 בבוקר'], ['חלוקה במכמורת', '17:00–18:00'], ['חלוקה בגוש ויתקין', '18:00–18:00']];
   var SL = ['לפרוס', 'לא לפרוס'];
   var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
@@ -32,7 +32,7 @@
       bit: '', paybox: '', whatsapp: '', notice: '',
       breads: [
         {name: 'כוסמין', spec: '100% מלא · נאפה בתבנית', full: 'כוסמין 100% מלא', desc: 'טעמים עמוקים ומעט צפוף. נאפה בתבנית.', price: 25, left: 4, img: 'kusmin'},
-        {name: 'זרעים', spec: '70% מלא · זרעים בפנים ובחוץ', full: 'זרעים 70% מלא', desc: 'עשיר ומלא בזרעים, מבפנים ומבחוץ.', price: 24, left: 2, img: 'seeds'},
+        {name: 'זרעים', spec: '70% מלא · זרעים בפנים ובחוץ', full: 'זרעים 70% מלא', desc: 'עשיר ומלא בזרעים, מבפנים ומבחוץ.', price: 24, left: 2, img: 'seeds', popular: true},
         {name: 'זיתים', spec: 'זיתי קלמטה ושמן זית', full: 'זיתים ושמן זית', desc: 'לחם קליל עם זיתי קלמטה ושמן זית.', price: 24, left: 6, img: 'olive'},
         {name: 'כפרי', spec: 'אוורירי · 40% מלא · סובין', full: 'כפרי', desc: 'אוורירי ובהיר, בציפוי סובין. 40% קמחים מלאים.', price: 20, left: 0, img: 'kafri'},
         {name: 'חצי חצי', spec: 'צימוקים ואגוזי מלך', full: 'חצי חצי צימוקים ואגוזים', desc: '50% כוסמין מלא, עם צימוקים אוזבקים ואגוזי מלך.', price: 28, left: 3, img: '', special: true}]};
@@ -82,6 +82,10 @@
     if (/^https:\/\//i.test(v)) return v;
     if (/\.(jpe?g|png|webp)$/i.test(v)) return 'img/' + v;
     return 'img/' + v + (big ? '-big' : '') + '.jpg';
+  }
+  function tags(b) {
+    var t = (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + (b.popular ? '<span class="tag pop">פופולרי</span>' : '');
+    return t ? '<span class="tags">' + t + '</span>' : '';
   }
   function photo(b, i) {
     var g = GRAD[i % GRAD.length];
@@ -158,7 +162,7 @@
         var out = b.left <= 0 && !qty(b);
         return '<article class="p' + (out ? ' out' : '') + (qty(b) ? ' sel' : '') + (b.special ? ' spc' : '') + '">' +
           '<button type="button" class="ph" data-z="' + i + '" aria-label="תמונה גדולה: ' + esc(b.full) + '" ' + photo(b, i) + '>' + (b.img ? '<img src="' + esc(imgSrc(b.img, false)) + '" alt="" loading="lazy" width="480" height="600">' : '') + '<span class="zi" aria-hidden="true">⤢</span></button>' +
-          '<div class="tx">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
+          '<div class="tx">' + tags(b) + '<h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
           '<div class="act">' + ctl(b, i) + '</div></article>';
       }).join('');
     }
@@ -176,7 +180,7 @@
     var sum = breads().filter(qty).map(function (b) { return qty(b) + ' ' + esc(b.name); }).join(' · ');
     var bar = canOrder() && T.n ? '<div class="bar2"><div class="cnt"><b>₪' + T.t + '</b><span>' + (T.n === 1 ? 'לחם אחד' : T.n + ' לחמים') + '</span></div><span class="sumtxt">' + sum + '</span>' +
       '<button type="button" class="cta" data-go="1"' + (busy ? ' aria-busy="true" disabled' : '') + '><i class="bag" aria-hidden="true"></i>' + (busy ? 'שולח…' : 'להזמין') + '</button></div>' : '';
-    patch(app, head() + '<p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
+    patch(app, head() + '<h1 class="ttl">הזמנת לחמי מחמצת</h1><p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
       '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94" loading="lazy"></footer>' + bar +
       (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : ''));
@@ -282,7 +286,7 @@
     return '<div class="zc" role="dialog" aria-modal="true" aria-label="' + esc(b.full) + '"><span class="grab" aria-hidden="true"></span><div class="pic" style="--c1:' + g[0] + ';--c2:' + g[1] + '">' +
       (b.img ? '<img src="' + esc(imgSrc(b.img, true)) + '" alt="' + esc(b.full) + '">' : '<span class="zsoon">תמונה בקרוב</span>') +
       '<button type="button" class="x" data-zx="1" aria-label="סגירה">✕</button></div>' +
-      '<div class="zb">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
+      '<div class="zb">' + tags(b) + '<h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
   }
   function openZoom(i) {
     zi = i;

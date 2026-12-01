@@ -186,6 +186,7 @@ function state_() {
   var menuData = ss.getSheetByName(SH.menu).getDataRange().getDisplayValues();
   var typeCol = (menuData[0] || []).map(function (h) { return String(h).trim(); }).indexOf('סוג');
   var isSpecial = function (r) { return typeCol >= 0 && String(r[typeCol]).trim() === 'ספיישל'; };
+  var popCol = (menuData[0] || []).map(function (h) { return String(h).trim(); }).indexOf('פופולרי');
   menuData.slice(1).forEach(function (r) {
     if (!r[0]) return;
     if (isSpecial(r)) {
@@ -213,7 +214,8 @@ function state_() {
       price: Number(String(r[4]).replace(/[^\d.]/g, '')) || 0,
       left: Math.max(0, (Number(r[5]) || 0) - (sold[name] || 0)),
       img: String(r[6] || '').trim(),
-      special: isSpecial(r)
+      special: isSpecial(r),
+      popular: popCol >= 0 && String(r[popCol]).trim() === 'כן'
     };
   });
   var soldOut = breads.length > 0 && breads.every(function (b) { return b.left <= 0; });
@@ -340,7 +342,7 @@ function setup() {
 function setupWeeklyMenu_() {
   var ss = ss_();
   var menu = ss.getSheetByName(SH.menu);
-  var header = ensureColumns_(menu, ['סוג', 'רשימת הספיישלים']);
+  var header = ensureColumns_(menu, ['סוג', 'רשימת הספיישלים', 'פופולרי']);
   var tc = header.indexOf('סוג') + 1, lc = header.indexOf('רשימת הספיישלים') + 1;
   var T = col_(tc);
   menu.getRange(2, lc).setFormula('=IFERROR(FILTER(A2:A,' + T + '2:' + T + '="ספיישל"),"")');
@@ -351,6 +353,9 @@ function setupWeeklyMenu_() {
   var types = menu.getRange(2, tc, n, 1).getDisplayValues();
   menu.getRange(2, tc, n, 1).setValues(types.map(function (t, i) { return [names[i][0] && !t[0] ? 'קבוע' : t[0]]; }));
   menu.getRange(2, tc, n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['קבוע', 'ספיישל'], true).setAllowInvalid(false).build());
+  var pc = header.indexOf('פופולרי') + 1;
+  menu.getRange(1, pc).setFontWeight('bold').setBackground('#f3e4c4');
+  menu.getRange(2, pc, n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['כן', 'לא'], true).setAllowInvalid(true).build());
   menu.getRange(2, 8, n, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['כן', 'לא'], true).setAllowInvalid(true).build());
 
   var set = ss.getSheetByName(SH.settings);
