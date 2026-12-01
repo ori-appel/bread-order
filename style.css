@@ -1,7 +1,7 @@
 :root{--bagm:url(img/bag.png)}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:#f7efe2;--fh:'Secular One',sans-serif;--fb:Assistant,sans-serif;--fhw:400;--fls:0;color-scheme:light;color:#1b1410;font-family:var(--fb);font-size:16px;line-height:1.5;
+body{margin:0;background:#f7efe2;--fh:'IBM Plex Sans Hebrew',sans-serif;--fb:'IBM Plex Sans Hebrew',sans-serif;--fhw:500;--fls:0;color-scheme:light;color:#1b1410;font-family:var(--fb);font-size:16px;line-height:1.5;
  --paper:#f7efe2;--card2:#fffaf2;--ink2:#1b1410;--mut:#6e5a48;--ln:#eadcc6;--ln2:#d9c6a9;--acc2:#a5531f;--acch:#8f4518;--sesame:#f3e4c4;--leaf:#5f6e2f;--bad:#b3261e}
 h1,h3,h4{font-family:var(--fh);font-weight:var(--fhw);margin:0;line-height:1.15;letter-spacing:var(--fls)}
 button,input,textarea{font-family:var(--fb)}
