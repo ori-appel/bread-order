@@ -96,7 +96,7 @@ button,a{-webkit-tap-highlight-color:transparent}
 /* phone bottom bar */
 .bar2{position:fixed;inset-inline:0;bottom:0;z-index:4;padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:rgba(247,239,226,.94);backdrop-filter:blur(8px);border-top:1px solid var(--ln);display:flex;gap:12px;align-items:center;animation:up .25s ease both}
 .bar2 .cnt{line-height:1.2;white-space:nowrap}
-.bar2 .cnt b{display:block;font-size:24px;line-height:1.1}
+.bar2 .cnt b{display:block;font-size:32px;line-height:1}
 .bar2 .cnt span{font-size:13px;color:var(--mut)}
 .bar2 .cta{flex:1}
 .sumtxt{display:none}
@@ -199,7 +199,7 @@ button,a{-webkit-tap-highlight-color:transparent}
  .bar2{padding:12px max(32px,calc((100% - 1016px)/2));gap:20px}
  .bar2 .sumtxt{display:block;flex:1;font-size:15px;color:#4a3a2c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .bar2 .cta{flex:0 0 240px}
- .bar2 .cnt b{font-size:27px}
+ .bar2 .cnt b{font-size:36px}
 }
 
 /* live-page additions */
