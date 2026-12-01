@@ -34,7 +34,7 @@
         {name: 'זרעים', spec: '70% מלא · זרעים בפנים ובחוץ', full: 'זרעים 70% מלא', desc: 'עשיר ומלא בזרעים, מבפנים ומבחוץ.', price: 24, left: 2, img: 'seeds'},
         {name: 'זיתים', spec: 'זיתי קלמטה ושמן זית', full: 'זיתים ושמן זית', desc: 'לחם קליל עם זיתי קלמטה ושמן זית.', price: 24, left: 6, img: 'olive'},
         {name: 'כפרי', spec: 'אוורירי · 40% מלא · סובין', full: 'כפרי', desc: 'אוורירי ובהיר, בציפוי סובין. 40% קמחים מלאים.', price: 20, left: 0, img: 'kafri'},
-        {name: 'חצי חצי', spec: 'צימוקים ואגוזי מלך', full: 'חצי חצי צימוקים ואגוזים', desc: '50% כוסמין מלא, עם צימוקים אוזבקים ואגוזי מלך.', price: 24, left: 3, img: ''}]};
+        {name: 'חצי חצי', spec: 'צימוקים ואגוזי מלך', full: 'חצי חצי צימוקים ואגוזים', desc: '50% כוסמין מלא, עם צימוקים אוזבקים ואגוזי מלך.', price: 28, left: 3, img: '', special: true}]};
   }
   var CK = 'bread-menu';
   function load(first) {
@@ -96,6 +96,29 @@
     var n = String(w).replace(/\D/g, '').replace(/^0/, '972');
     return 'שאלות? <a href="https://wa.me/' + n + '" target="_blank" rel="noopener">כתבו לי בוואטסאפ</a>';
   }
+  // the order summary, ready to send on WhatsApp
+  function waNum() {
+    var w = (S && S.whatsapp) || (window.BREAD_CONFIG && window.BREAD_CONFIG.whatsapp) || '';
+    return String(w).replace(/\D/g, '').replace(/^0/, '972');
+  }
+  function waText(L) {
+    var t = ['היי, זו ההזמנה שלי ל' + S.bakeLabel + ' 🍞', ''];
+    L.items.forEach(function (x) { t.push(x.q + ' × ' + x.full + ' · ₪' + x.q * x.price); });
+    t.push('סה״כ: ₪' + L.total, '');
+    t.push(DEL[L.del][0] + ' · ' + DEL[L.del][1]);
+    if (L.slice === 0) t.push('פרוס');
+    t.push('תשלום: ' + PAY[L.pay] + (L.pay === 1 && S.bit ? ' למספר ' + S.bit : '') + (L.pay === 2 && S.paybox ? ' ' + S.paybox : ''));
+    if (L.notes) t.push('הערה: ' + L.notes);
+    t.push('', 'שם: ' + L.name);
+    return t.join('\n');
+  }
+  function waButton(L) {
+    var n = waNum();
+    var href = 'https://wa.me/' + (n || '') + '?text=' + encodeURIComponent(waText(L));
+    return '<a class="wab" href="' + href + '" target="_blank" rel="noopener">' + WA_ICON + '<span>לשלוח לי את ההזמנה בוואטסאפ</span></a>' +
+      '<p class="wanote">נפתח וואטסאפ עם סיכום ההזמנה, רק ללחוץ שליחה. כך גם לך יש אותה שמורה.</p>';
+  }
+  var WA_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>';
   function payNote(p) {
     if (p === 1) return S.bit ? 'אפשר להעביר בביט ביום החלוקה למספר <bdi dir="ltr">' + esc(S.bit) + '</bdi>.' : 'אפשר להעביר בביט ביום החלוקה.';
     if (p === 2) return S.paybox ? 'אפשר להעביר בפייבוקס ביום החלוקה: <a href="' + esc(S.paybox) + '" target="_blank" rel="noopener">לקישור</a>.' : 'אפשר להעביר בפייבוקס ביום החלוקה.';
@@ -110,7 +133,7 @@
       '<p class="sub">' + (L.del === 0 ? 'הלחם שלך מחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. הכתובת תישלח בוואטסאפ.' : 'הלחם שלך נאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
       '<div class="rcpt"><div class="lines">' + lines + '</div><div class="tot"><span>סה״כ</span><span>₪' + L.total + '</span></div>' +
       '<dl class="kv"><dt>' + (L.del === 0 ? 'איסוף' : 'חלוקה') + '</dt><dd>' + esc(DEL[L.del][0] + ' · ' + DEL[L.del][1]) + '</dd><dt>פרוסה</dt><dd>' + SL[L.slice] + '</dd><dt>טלפון</dt><dd><bdi dir="ltr">' + esc(L.phone) + '</bdi></dd>' + (L.notes ? '<dt>הערה</dt><dd>' + esc(L.notes) + '</dd>' : '') + '</dl>' +
-      '<div class="paynote">' + payNote(L.pay) + '</div></div>' +
+      '<div class="paynote">' + payNote(L.pay) + '</div></div>' + waButton(L) +
       '<p class="sub" style="font-size:14px"><span style="color:var(--leaf);font-weight:700">✓</span> צריך לשנות משהו? ' + whatsapp().replace('שאלות? ', '') + '.</p>' +
       (S.open ? '<button type="button" class="back" data-again="1">להזמנה נוספת</button>' : '') + '</div>';
   }
@@ -123,9 +146,9 @@
     } else {
       items = list.map(function (b, i) {
         var out = b.left <= 0 && !qty(b);
-        return '<article class="p' + (out ? ' out' : '') + (qty(b) ? ' sel' : '') + '">' +
+        return '<article class="p' + (out ? ' out' : '') + (qty(b) ? ' sel' : '') + (b.special ? ' spc' : '') + '">' +
           '<button type="button" class="ph" data-z="' + i + '" aria-label="תמונה גדולה: ' + esc(b.full) + '" ' + photo(b, i) + '>' + (b.img ? '<img src="img/' + esc(b.img) + '.jpg" alt="" loading="lazy" width="240" height="240">' : '') + '<span class="zi" aria-hidden="true">⤢</span></button>' +
-          '<div class="tx"><h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
+          '<div class="tx">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.name) + '</h4><p class="sp">' + esc(b.spec) + '</p><div class="pr"><b>₪' + b.price + '</b></div></div>' +
           '<div class="act">' + ctl(b, i) + '</div></article>';
       }).join('');
     }
@@ -225,7 +248,7 @@
     return '<div class="zc" role="dialog" aria-modal="true" aria-label="' + esc(b.full) + '"><span class="grab" aria-hidden="true"></span><div class="pic" style="--c1:' + g[0] + ';--c2:' + g[1] + '">' +
       (b.img ? '<img src="img/' + esc(b.img) + '-big.jpg" alt="' + esc(b.full) + '">' : '<span class="zsoon">תמונה בקרוב</span>') +
       '<button type="button" class="x" data-zx="1" aria-label="סגירה">✕</button></div>' +
-      '<div class="zb"><h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
+      '<div class="zb">' + (b.special ? '<span class="tag">ספיישל השבוע</span>' : '') + '<h4>' + esc(b.full) + '</h4><p>' + esc(b.desc) + '</p><div class="zrow"><div class="tx"><div class="pr" style="margin:0"><b>₪' + b.price + '</b></div></div>' + ctl(b, i) + '</div></div></div>';
   }
   function openZoom(i) {
     zi = i;
