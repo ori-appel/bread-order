@@ -7,17 +7,20 @@
  *  - GET  ?action=menu   -> התפריט של השבוע, כמה נשארו מכל לחם, והאם ההזמנות פתוחות.
  *  - POST {order}        -> בודק מלאי בתוך נעילה, ורק אז רושם שורה בלשונית "הזמנות".
  *  - POST {type:'draft'} -> סל שהתחיל ולא נשלח, נרשם בלשונית "לא הושלמו" (לא נוגע במלאי).
+ *  - לשונית "לקוחות" (CRM): מתעדכנת לבד כל 10 דקות מ"הזמנות" ומ"היסטוריה", ואפשר לרענן מהתפריט 🍞.
  * הוא לא מחזיר אף פעם שמות, טלפונים או הזמנות של אחרים.
  *
  * אחרי הדבקה של גרסה חדשה: מריצים פעם אחת את setup (בוחרים setup למעלה ולוחצים Run),
  * ואז Deploy > Manage deployments > עיפרון > New version > Deploy.
  */
 var TZ = 'Asia/Jerusalem';
-var SH = {settings: 'הגדרות', menu: 'תפריט', orders: 'הזמנות', drafts: 'לא הושלמו', byBread: 'לפי לחם', week: 'השבוע'};
+var SH = {settings: 'הגדרות', menu: 'תפריט', orders: 'הזמנות', drafts: 'לא הושלמו', byBread: 'לפי לחם', week: 'השבוע',
+  customers: 'לקוחות', history: 'היסטוריה', aliases: 'איחוד לקוחות'};
 var DELIVERY = ['איסוף ממכמורת', 'חלוקה במכמורת', 'חלוקה בגוש ויתקין'];
 var SLICE = ['לפרוס', 'לא לפרוס'];
 var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
-var DEVICES = ['טלפון', 'מחשב', 'טאבלט'];
+var DEVICES = ['טלפון', 'מחשב'];
+var VISITS = ['ראשון', 'חוזר'];
 var DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 var CACHE_KEY = 'state-v4';
 // the popup texts when the page is closed, editable in "הגדרות". First line is the title.
@@ -67,7 +70,7 @@ function placeOrder_(body) {
       return {ok: false, error: 'stock', short: short, state: publicState_(st)};
     }
     var sh = ss_().getSheetByName(SH.orders);
-    var header = ensureColumns_(sh, Object.keys(o.items).concat(['מכשיר', 'מזהה']));
+    var header = ensureColumns_(sh, Object.keys(o.items).concat(['מכשיר', 'מזהה', 'ביקור', 'הגיע מ']));
     var row = header.map(function (h) {
       switch (h) {
         case 'זמן': return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
@@ -82,6 +85,8 @@ function placeOrder_(body) {
         case 'מקור': return 'אתר';
         case 'מכשיר': return o.device;
         case 'מזהה': return o.sid;
+        case 'ביקור': return o.visit;
+        case 'הגיע מ': return o.src;
         default: return o.items[h] || '';
       }
     });
@@ -105,7 +110,9 @@ function validate_(b) {
     slice: clean_(b.slice, 20),
     pay: clean_(b.pay, 20),
     notes: clean_(b.notes, 300),
-    device: DEVICES.indexOf(b.device) >= 0 ? b.device : '',
+    device: device_(b.device),
+    visit: VISITS.indexOf(b.visit) >= 0 ? b.visit : '',
+    src: safe_(clean_(b.src, 30)),
     sid: clean_(b.sid, 40),
     items: items_(b.items)
   };
@@ -130,7 +137,7 @@ function saveDraft_(b, insideLock) {
     var sh = ss_().getSheetByName(SH.drafts) || makeDraftsSheet_();
     var lines = Object.keys(items).map(function (k) { return items[k] + ' ' + k; }).join(', ');
     var row = [Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'), bakeDate_(), safe_(clean_(b.name, 60)),
-      clean_(b.phone, 20).replace(/[^\d+]/g, ''), DEVICES.indexOf(b.device) >= 0 ? b.device : '', lines,
+      clean_(b.phone, 20).replace(/[^\d+]/g, ''), device_(b.device), lines,
       clean_(b.reason, 80) || 'יצא מהדף לפני ששלח', sid];
     var r = findSid_(sh, sid);
     if (r) sh.getRange(r, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
@@ -269,6 +276,7 @@ function ensureColumns_(sh, names) {
 }
 
 // ---------- helpers ----------
+function device_(d) { return d === 'טאבלט' ? 'טלפון' : DEVICES.indexOf(d) >= 0 ? d : ''; } // older pages still send טאבלט
 function clean_(s, max) { return String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max); }
 function safe_(s) { return /^[=+\-@]/.test(s) ? "'" + s : s; } // a leading = + - @ would make the cell a formula
 function items_(raw) {
@@ -305,7 +313,8 @@ function setup() {
   var ss = ss_();
   makeDraftsSheet_();
   var T = setupWeeklyMenu_();
-  ensureColumns_(ss.getSheetByName(SH.orders), ['מכשיר', 'מזהה']);
+  ensureColumns_(ss.getSheetByName(SH.orders), ['מכשיר', 'מזהה', 'ביקור', 'הגיע מ']);
+  setupCustomers_();
 
   // "הגדרות": rows for the closed-page popup texts, added once with a default text
   var st = ss.getSheetByName(SH.settings);
@@ -408,4 +417,404 @@ function styleHeader_(sh, n) {
 /** להרצה ידנית מתוך העורך: בודק שהכול מחובר ומראה מה הדף יקבל. */
 function test() {
   Logger.log(JSON.stringify(publicState_(), null, 2));
+}
+
+// ======================= לקוחות (CRM) =======================
+// "היסטוריה": כל ההזמנות מהטפסים הישנים, שורה להזמנה (נבנית פעם אחת ב־importHistory).
+// "איחוד לקוחות": שם או טלפון -> הלקוח שאליו הוא שייך. אפשר להוסיף שורות ואז לרענן.
+// "לקוחות": שורה לכל לקוח. העמודות המחושבות נכתבות מחדש בכל רענון,
+// העמודות הידניות (הערות, תגיות...) לא נדרסות אף פעם. אפשר למיין ולסנן בחופשיות.
+var HISTORY_FILES = [
+  ['1CBTu36AqD3l4h24-DZMkzHDclmhRR1GeI6pUjd7t5qk', '2023'],
+  ['1wq5DTcLiIncB-_ELc9kb9ABkD0ptCuaQLOBT6MmXmp0', 'מאפי שמרים'],
+  ['1-Gg2yw7nKC-QptknMe3vWkZ93o7AqjIdLw0OHBNHbsU', 'ראשי'],
+  ['1_lEAgQPOBwz48i9Stmg-cDzq9Xjy8Ad3cRf8iuDfSmg', 'יום אפייה נוסף']
+];
+var HIST_HEAD = ['תאריך', 'שם', 'טלפון', 'לחמים', 'יחידות', 'סה״כ ₪', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'קובץ'];
+var CRM_CALC = ['טלפון', 'שם', 'שמות נוספים', 'סטטוס', 'הזמנות', 'לחמים', 'סה״כ ₪', 'ממוצע להזמנה', 'לקוח מאז',
+  'הזמנה אחרונה', 'שעת הזמנה אחרונה', 'ימים מאז', 'כל כמה שבועות', 'מועדף 1', 'מועדף 2', 'מועדף 3',
+  'איסוף או חלוקה', 'פרוסה', 'תשלום', 'מכשיר', 'הגיע מ', 'סלים שלא הושלמו', 'מזהה'];
+var CRM_MANUAL = ['הערות', 'תגיות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו'];
+var NOT_CUSTOMER = 'לא לקוח';
+// the starting rules, from the merge we agreed on in the analysis. Added once, editable in "איחוד לקוחות".
+var DEFAULT_ALIASES = [
+  ['0509400456', NOT_CUSTOMER, 'הזמנות בדיקה'],
+  ['טסט', NOT_CUSTOMER, 'הזמנות בדיקה'], ['test', NOT_CUSTOMER, 'הזמנות בדיקה'], ['q', NOT_CUSTOMER, 'הזמנות בדיקה'], ['דגד', NOT_CUSTOMER, 'הזמנות בדיקה'],
+  ['0502146670', '0523662377', 'יהונתן מלכה: משק בית אחד עם כרמל ברבר'],
+  ['0542373384', '0549169328', 'משפחת דורון (ניר, שחר, עילם)'],
+  ['שוקי', '0549169328', 'משפחת דורון'], ['שוקיהו', '0549169328', 'משפחת דורון'], ['ניר', '0549169328', 'משפחת דורון'],
+  ['0549140415', '0546663009', 'אייר ולאה ליפקס חמו'],
+  ['0544986905', '0504334548', 'נעם: משק בית אחד עם ארגמן ונושי'],
+  ['נעם', '0504334548', 'כל "נעם" הוא נעם וארגמן'], ['נושי', '0504334548', 'ארגמן ונושי'],
+  ['0542498829', '0524400105', 'יותם: משק בית אחד עם קאי'],
+  ['נטע', '0524294362', 'נטע בלי שם משפחה = נטע גל'],
+  ['נטע מפתח', '0502505595', 'נטע אלחנני'], ['נטע המפתח', '0502505595', 'נטע אלחנני'],
+  ['דנה', '0522498340', 'דנה בלי שם משפחה = דנה ליפמן'],
+  ['כרמל', '0524650133', 'כרמל בלי שם משפחה = כרמל בנצור'],
+  ['נועם', '0546869386', 'נועם בלי שם משפחה = נועם דהן']
+];
+// short bread names; the first match wins, so "תאנים ופרג" is checked before "פרג"
+var BREAD_KEYS = [['תאנים', 'תאנים ופרג'], ['פרג', 'אגוזי מלך עטוף בפרג'], ['כפרי עם אגוזי', 'כפרי אגוזים'],
+  ['מייפל', 'מלא אגוזים ומייפל'], ['כוסמין', 'כוסמין'], ['זרעים', 'זרעים'], ['זיתים', 'זיתים'], ['כפרי', 'כפרי'],
+  ['איטלקי', 'איטלקי'], ['חלפיניו', 'חלפיניו גאודה'], ['חצי חצי', 'צימוקים אגוזים'], ['צימוקים', 'צימוקים אגוזים'],
+  ['בצל', 'בצל מקורמל'], ['פולנטה', 'פולנטה פלפל שחור'], ['באגט', 'באגט'], ['בייגל', 'בייגל'], ['פרעצל', 'פרעצל'],
+  ['100% מלא', 'מלא']];
+var ORDER_COLS = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור', 'מכשיר', 'מזהה', 'ביקור', 'הגיע מ'];
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('🍞 לקוחות')
+    .addItem('רענון הלקוחות עכשיו', 'rebuildCustomers')
+    .addItem('ייבוא ההיסטוריה מחדש', 'importHistory')
+    .addToUi();
+}
+
+function setupCustomers_() {
+  var ss = ss_();
+  var al = ss.getSheetByName(SH.aliases);
+  if (!al) {
+    al = ss.insertSheet(SH.aliases);
+    al.setRightToLeft(true);
+    al.getRange('A:B').setNumberFormat('@');
+    al.getRange(1, 1, 1, 3).setValues([['שם או טלפון כפי שנרשם', 'שייך ללקוח (טלפון, או "' + NOT_CUSTOMER + '")', 'למה']]);
+    al.getRange(2, 1, DEFAULT_ALIASES.length, 3).setValues(DEFAULT_ALIASES);
+    styleHeader_(al, 3);
+    al.setFrozenRows(1);
+    al.setColumnWidths(1, 2, 220);
+    al.setColumnWidth(3, 320);
+  }
+  var sh = ss.getSheetByName(SH.customers);
+  if (!sh) {
+    sh = ss.insertSheet(SH.customers, 0);
+    sh.setRightToLeft(true);
+    var head = CRM_CALC.concat(CRM_MANUAL);
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#f3e4c4');
+    sh.getRange(1, CRM_CALC.length + 1, 1, CRM_MANUAL.length).setBackground('#d9ead3');
+    sh.getRange(1, CRM_CALC.length + 1).setNote('מכאן והלאה העמודות שלך. הן לא נדרסות ברענון.');
+    sh.getRange('A:A').setNumberFormat('@');
+    sh.getRange(1, CRM_CALC.indexOf('מזהה') + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+    sh.setFrozenRows(1);
+    sh.setFrozenColumns(2);
+    sh.setColumnWidth(2, 150);
+    sh.setColumnWidth(CRM_CALC.length + 1, 280);
+  }
+  // refresh every 10 minutes, so new orders show up without doing anything
+  var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'rebuildCustomers'; });
+  if (!has) ScriptApp.newTrigger('rebuildCustomers').timeBased().everyMinutes(10).create();
+  if (!ss.getSheetByName(SH.history)) {
+    try { importHistory(); } catch (err) { Logger.log('ייבוא ההיסטוריה נכשל: ' + err); }
+  }
+  rebuildCustomers();
+}
+
+/** קורא את 4 קבצי ההזמנות הישנים ובונה מחדש את הלשונית "היסטוריה". אפשר להריץ שוב בכל עת. */
+function importHistory() {
+  var rows = [];
+  HISTORY_FILES.forEach(function (f) {
+    var file = SpreadsheetApp.openById(f[0]);
+    var sum = file.getSheetByName('Order Summary').getDataRange().getDisplayValues();
+    var li = file.getSheetByName('Line Items').getDataRange().getDisplayValues();
+    var H = sum[0].map(function (h) { return String(h).trim(); });
+    var L = li[0].map(function (h) { return String(h).trim(); });
+    // some forms have the same question twice; take the first answered one
+    var get = function (r, test) {
+      for (var i = 0; i < H.length; i++) if (test(H[i]) && String(r[i]).trim()) return String(r[i]).trim();
+      return '';
+    };
+    var lc = function (n) { return L.indexOf(n); };
+    var dead = /trash|cancel|refund|delete/i;
+    var lines = {};
+    li.slice(1).forEach(function (r) {
+      if (!r[lc('Id')] || dead.test(r[lc('Status')])) return;
+      var id = String(r[lc('Id')]).split('.')[0];
+      var q = Number(r[lc('Quantity')]) || 0;
+      if (!q) return;
+      var o = lines[id] || (lines[id] = {items: {}, amount: 0, units: 0});
+      var b = breadName_(r[lc('Product')]);
+      o.items[b] = (o.items[b] || 0) + q;
+      o.units += q;
+      o.amount += Number(String(r[lc('Amount')]).replace(/[^\d.]/g, '')) || 0;
+    });
+    sum.slice(1).forEach(function (r) {
+      var id = r[H.indexOf('Id')];
+      if (!id || dead.test(r[H.indexOf('Status')])) return;
+      var o = lines[id];
+      if (!o) return;
+      var total = o.amount || Number(String(get(r, function (h) { return h.indexOf('עלות') >= 0; })).replace(/[^\d.]/g, '')) || 0;
+      rows.push([
+        ymd_(r[H.indexOf('Date')]).day,
+        get(r, function (h) { return h === 'שם'; }),
+        get(r, function (h) { return h === 'טלפון'; }),
+        itemsText_(o.items), o.units, total,
+        get(r, function (h) { return h.indexOf('איסוף') >= 0; }).replace(/\s*בשעות.*$/, ''),
+        get(r, function (h) { return h.indexOf('פרוס') >= 0; }),
+        get(r, function (h) { return h.indexOf('תשלום') >= 0; }),
+        get(r, function (h) { return h.indexOf('הערות') >= 0; }),
+        f[1]
+      ].map(function (v) { return typeof v === 'string' ? safe_(v) : v; }));
+    });
+  });
+  rows.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+  var ss = ss_();
+  var sh = ss.getSheetByName(SH.history) || ss.insertSheet(SH.history);
+  sh.clear();
+  sh.setRightToLeft(true);
+  sh.getRange('A:D').setNumberFormat('@');
+  sh.getRange(1, 1, 1, HIST_HEAD.length).setValues([HIST_HEAD]);
+  if (rows.length) sh.getRange(2, 1, rows.length, HIST_HEAD.length).setValues(rows);
+  styleHeader_(sh, HIST_HEAD.length);
+  sh.setFrozenRows(1);
+  Logger.log('יובאו ' + rows.length + ' הזמנות');
+  return rows.length;
+}
+
+/** בונה מחדש את העמודות המחושבות בלשונית "לקוחות". רץ לבד כל 10 דקות. */
+function rebuildCustomers() {
+  var lock = LockService.getDocumentLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    var ss = ss_();
+    var sh = ss.getSheetByName(SH.customers);
+    if (!sh) return;
+    var custs = computeCustomers_();
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    var head = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+    var cols = CRM_CALC.map(function (n) { return head.indexOf(n) + 1; });
+    var idCol = cols[CRM_CALC.indexOf('מזהה')];
+    if (!idCol) throw new Error('חסרה העמודה "מזהה" בלשונית לקוחות');
+    var n = Math.max(sh.getLastRow() - 1, 0);
+    var ids = n ? sh.getRange(2, idCol, n, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
+    var at = {};
+    ids.forEach(function (id, i) { if (id) at[id] = i; });
+    // new customers go below the existing rows, biggest first
+    var fresh = Object.keys(custs).filter(function (k) { return !(k in at); })
+      .sort(function (a, b) { return custs[b].total - custs[a].total; });
+    fresh.forEach(function (k) { at[k] = ids.length; ids.push(k); });
+    var rows = ids.map(function (id) {
+      var c = custs[id];
+      if (c) return c.row;
+      var r = CRM_CALC.map(function () { return ''; });
+      if (id) { r[CRM_CALC.indexOf('מזהה')] = id; r[CRM_CALC.indexOf('סטטוס')] = 'אוחד או נמחק'; }
+      return r;
+    });
+    if (!rows.length) return;
+    // column by column, so the manual columns are never touched
+    CRM_CALC.forEach(function (name, j) {
+      if (!cols[j]) return;
+      sh.getRange(2, cols[j], rows.length, 1).setValues(rows.map(function (r) { return [r[j]]; }));
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function computeCustomers_() {
+  var ss = ss_();
+  var recs = [];
+  // old forms
+  var hs = ss.getSheetByName(SH.history);
+  if (hs && hs.getLastRow() > 1) {
+    hs.getRange(2, 1, hs.getLastRow() - 1, HIST_HEAD.length).getDisplayValues().forEach(function (r) {
+      if (!r[1] && !r[2]) return;
+      var d = ymd_(r[0]);
+      recs.push({day: d.day, when: d.day, time: '', name: r[1], phone: r[2], items: parseItems_(r[3]),
+        total: Number(String(r[5]).replace(/[^\d.]/g, '')) || 0, delivery: r[6], slice: r[7], pay: r[8], device: '', src: ''});
+    });
+  }
+  // the order page (and reservations added by hand)
+  var od = ss.getSheetByName(SH.orders).getDataRange().getDisplayValues();
+  var oh = (od[0] || []).map(function (h) { return String(h).trim(); });
+  var oc = function (n) { return oh.indexOf(n); };
+  od.slice(1).forEach(function (r) {
+    var name = r[oc('שם')], phone = r[oc('טלפון')];
+    if (!name && !phone) return;
+    var t = ymd_(r[oc('זמן')]), bake = ymd_(r[oc('תאריך אפייה')]);
+    var items = {};
+    oh.forEach(function (h, i) {
+      if (!h || ORDER_COLS.indexOf(h) >= 0) return;
+      var q = Number(r[i]) || 0;
+      if (q > 0) { var b = breadName_(h); items[b] = (items[b] || 0) + q; }
+    });
+    var pick = function (n) { return oc(n) >= 0 ? r[oc(n)] : ''; };
+    recs.push({day: bake.day || t.day, when: t.day || bake.day, time: t.time, name: name, phone: phone, items: items,
+      total: Number(String(pick('סה״כ ₪')).replace(/[^\d.]/g, '')) || 0, delivery: pick('איסוף או חלוקה'),
+      slice: pick('פרוסה'), pay: pick('תשלום'), device: device_(pick('מכשיר')), src: pick('הגיע מ')});
+  });
+
+  // ----- who is who -----
+  var A = aliases_();
+  var follow = function (k) { // phone -> household phone, a few hops at most
+    for (var i = 0; i < 4 && A.phone[k]; i++) k = A.phone[k];
+    return k;
+  };
+  var first = function (n) { return norm_(n).split(/[\s,]+/)[0] || ''; };
+  recs.forEach(function (o) { var p = phone9_(o.phone); o.key = p ? follow(p) : ''; });
+  // typos: a phone one or two digits off a more common phone with the same first name
+  var cnt = {}, firsts = {};
+  recs.forEach(function (o) {
+    if (!o.key || o.key === NOT_CUSTOMER) return;
+    cnt[o.key] = (cnt[o.key] || 0) + 1;
+    (firsts[o.key] = firsts[o.key] || {})[first(o.name)] = 1;
+  });
+  var keys = Object.keys(cnt), fix = {};
+  keys.forEach(function (k) {
+    var best = '';
+    keys.forEach(function (q) {
+      if (q === k || cnt[q] < cnt[k] || (cnt[q] === cnt[k] && q > k) || digitDiff_(k, q) > 2) return;
+      var same = Object.keys(firsts[k]).some(function (w) { return w && firsts[q][w]; });
+      if (same && (!best || cnt[q] > cnt[best])) best = q;
+    });
+    if (best) fix[k] = best;
+  });
+  var top = function (k) { for (var i = 0; i < 5 && fix[k]; i++) k = fix[k]; return k; };
+  recs.forEach(function (o) { if (o.key && o.key !== NOT_CUSTOMER) o.key = follow(top(o.key)); });
+  // orders without a usable phone: by the name
+  var full = {}, byFirst = {};
+  recs.forEach(function (o) {
+    if (!o.key || o.key === NOT_CUSTOMER) return;
+    var n = norm_(o.name);
+    if (n) full[n] = o.key;
+    var w = first(o.name);
+    if (w) (byFirst[w] = byFirst[w] || {})[o.key] = 1;
+  });
+  var junk = /שמור|שמוור|שייר|לשיור|shamur|לבדוק|^שמו$|^שחור$|^מור$/i;
+  recs.forEach(function (o) {
+    if (o.key) return;
+    var n = norm_(o.name), extra = norm_(o.phone), w = first(o.name);
+    var both = extra && !/\d/.test(extra) && extra !== n ? n + ' ' + extra : '';
+    var k = (both && (A.name[both] || full[both])) || A.name[n] || full[n] || '';
+    if (!k && n.indexOf(',') < 0 && !junk.test(n)) {
+      k = A.name[w] || '';
+      if (!k && byFirst[w] && Object.keys(byFirst[w]).length === 1) k = Object.keys(byFirst[w])[0];
+    }
+    if (k && k !== NOT_CUSTOMER) k = follow(k);
+    if (!k && n && !/\d/.test(n) && n.indexOf(',') < 0 && !junk.test(n)) k = 'שם:' + n;
+    o.key = k;
+  });
+
+  // ----- add it up -----
+  var C = {};
+  recs.forEach(function (o) {
+    if (!o.key || o.key === NOT_CUSTOMER) return;
+    var c = C[o.key] || (C[o.key] = {names: {}, days: {}, units: 0, total: 0, items: {}, del: {}, slice: {}, pay: {},
+      first: '', last: '', time: '', device: '', src: ''});
+    var nm = String(o.name).trim().replace(/\s+/g, ' ');
+    if (nm) c.names[nm] = (c.names[nm] || 0) + 1;
+    if (o.day) c.days[o.day] = 1;
+    c.total += o.total;
+    Object.keys(o.items).forEach(function (b) { c.items[b] = (c.items[b] || 0) + o.items[b]; c.units += o.items[b]; });
+    tally_(c.del, o.delivery); tally_(c.slice, o.slice); tally_(c.pay, o.pay === 'טרם החלטתי' ? '' : o.pay);
+    if (o.when && (!c.first || o.when < c.first)) c.first = o.when;
+    if (o.when && (!c.last || o.when >= c.last)) {
+      c.last = o.when;
+      if (o.time) c.time = o.time;
+      if (o.device) c.device = o.device;
+      if (o.src) c.src = o.src;
+    }
+  });
+  // carts that were started and not sent
+  var dr = ss.getSheetByName(SH.drafts);
+  var drafts = {};
+  if (dr && dr.getLastRow() > 1) {
+    dr.getRange(2, 4, dr.getLastRow() - 1, 1).getDisplayValues().forEach(function (r) {
+      var p = phone9_(r[0]);
+      if (p) { p = follow(top(follow(p))); drafts[p] = (drafts[p] || 0) + 1; }
+    });
+  }
+
+  var today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  var out = {};
+  Object.keys(C).forEach(function (k) {
+    var c = C[k];
+    // the most common full name (first + last) if there is one, otherwise the most common name
+    var words = function (x) { return x.split(' ').length > 1 ? 1 : 0; };
+    var names = Object.keys(c.names).sort(function (a, b) { return words(b) - words(a) || c.names[b] - c.names[a] || b.length - a.length; });
+    var orders = Object.keys(c.days).length || 1;
+    var since = c.last ? daysBetween_(c.last, today) : '';
+    var span = c.first && c.last ? daysBetween_(c.first, c.last) : 0;
+    var fav = Object.keys(c.items).sort(function (a, b) { return c.items[b] - c.items[a]; })
+      .slice(0, 3).map(function (b) { return b + ' (' + c.items[b] + ')'; });
+    var status = since !== '' && since > 42 ? 'רדום' :
+      orders === 1 && since !== '' && since <= 60 ? 'חדש' : orders >= 5 ? 'קבוע' : 'מזדמן';
+    var v = {
+      'טלפון': /^\d{9}$/.test(k) ? '0' + k.slice(0, 2) + '-' + k.slice(2) : '',
+      'שם': names[0] || '',
+      'שמות נוספים': names.slice(1, 4).join(', '),
+      'סטטוס': status,
+      'הזמנות': orders,
+      'לחמים': c.units,
+      'סה״כ ₪': Math.round(c.total),
+      'ממוצע להזמנה': Math.round(c.total / orders),
+      'לקוח מאז': c.first,
+      'הזמנה אחרונה': c.last,
+      'שעת הזמנה אחרונה': c.time,
+      'ימים מאז': since,
+      'כל כמה שבועות': orders > 1 ? Math.round(span / 7 / (orders - 1) * 10) / 10 : '',
+      'מועדף 1': fav[0] || '', 'מועדף 2': fav[1] || '', 'מועדף 3': fav[2] || '',
+      'איסוף או חלוקה': most_(c.del), 'פרוסה': most_(c.slice), 'תשלום': most_(c.pay),
+      'מכשיר': c.device, 'הגיע מ': c.src,
+      'סלים שלא הושלמו': drafts[k] || '',
+      'מזהה': k
+    };
+    out[k] = {total: c.total, row: CRM_CALC.map(function (h) { return v[h] === undefined ? '' : v[h]; })};
+  });
+  return out;
+}
+
+function aliases_() {
+  var A = {name: {}, phone: {}};
+  var sh = ss_().getSheetByName(SH.aliases);
+  if (!sh || sh.getLastRow() < 2) return A;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+    var from = String(r[0]).trim(), to = String(r[1]).trim();
+    if (!from || !to) return;
+    var t = to === NOT_CUSTOMER ? NOT_CUSTOMER : (phone9_(to) || 'שם:' + norm_(to));
+    var p = phone9_(from);
+    if (p && from.replace(/[^\d]/g, '').length >= 9) A.phone[p] = t; else A.name[norm_(from)] = t;
+  });
+  return A;
+}
+
+function breadName_(s) {
+  s = String(s || '').trim();
+  for (var i = 0; i < BREAD_KEYS.length; i++) if (s.indexOf(BREAD_KEYS[i][0]) >= 0) return BREAD_KEYS[i][1];
+  return s.replace(/^(ספיישל[!\s-]*)?(לחם\s+)?(שאור\s+)?/, '').trim() || s;
+}
+function itemsText_(items) { return Object.keys(items).map(function (k) { return items[k] + ' ' + k; }).join(', '); }
+function parseItems_(t) {
+  var out = {};
+  String(t || '').split(',').forEach(function (p) {
+    var m = p.trim().match(/^(\d+)\s+(.+)$/);
+    if (m) out[m[2]] = (out[m[2]] || 0) + Number(m[1]);
+  });
+  return out;
+}
+// 0501234567 / 972501234567 / 050-123-4567 -> 501234567. Anything else is not a phone.
+function phone9_(s) {
+  var d = String(s || '').replace(/\D/g, '');
+  if (d.indexOf('972') === 0) d = d.slice(3);
+  d = d.replace(/^0+/, '');
+  return /^5\d{8}$/.test(d) ? d : '';
+}
+function norm_(s) { return String(s || '').toLowerCase().replace(/[‎‏⁦-⁩.!?:"״()]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function digitDiff_(a, b) {
+  if (a.length !== b.length) return 99;
+  var n = 0;
+  for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+  return n;
+}
+function tally_(t, v) { v = String(v || '').trim(); if (v) t[v] = (t[v] || 0) + 1; }
+function most_(t) { return Object.keys(t).sort(function (a, b) { return t[b] - t[a]; })[0] || ''; }
+// a date in any of the formats the sheets show -> {day: 'yyyy-MM-dd', time: 'HH:mm'}
+function ymd_(s) {
+  s = String(s || '').trim();
+  var p = function (x) { return ('0' + x).slice(-2); };
+  var m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if (m) return {day: m[1] + '-' + p(m[2]) + '-' + p(m[3]), time: m[4] ? p(m[4]) + ':' + m[5] : ''};
+  m = s.match(/(\d{1,2})[./](\d{1,2})[./](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (m) return {day: m[3] + '-' + p(m[2]) + '-' + p(m[1]), time: m[4] ? p(m[4]) + ':' + m[5] : ''};
+  return {day: '', time: ''};
+}
+function daysBetween_(a, b) {
+  var t = function (s) { var x = s.split('-'); return Date.UTC(+x[0], +x[1] - 1, +x[2]); };
+  return Math.round((t(b) - t(a)) / 86400000);
 }
