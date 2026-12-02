@@ -19,7 +19,14 @@ var SLICE = ['לפרוס', 'לא לפרוס'];
 var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
 var DEVICES = ['טלפון', 'מחשב', 'טאבלט'];
 var DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-var CACHE_KEY = 'state-v3';
+var CACHE_KEY = 'state-v4';
+// the popup texts when the page is closed, editable in "הגדרות". First line is the title.
+// {פתיחה} becomes the opening time, {אפייה} the bake day.
+var MSGS = [
+  ['הודעה לפני פתיחה', 'ההזמנות נפתחות {פתיחה}\nאפשר להשאיר את הדף פתוח, והוא ייפתח לבד.'],
+  ['הודעה אחרי סגירה', 'ההזמנות לאפייה הזו נסגרו\nנתראה בהזמנות של השבוע הבא.'],
+  ['הודעה כשהכול נמכר', 'כל הלחמים נמכרו השבוע 🙏\nתודה! נתראה בהזמנות של השבוע הבא.']
+];
 
 function doGet(e) {
   try {
@@ -226,7 +233,8 @@ function state_() {
     closesAt: closes ? closes.getTime() : null,
     breads: breads,
     bit: set['מספר ביט'] || '', bitLink: set['קישור ביט'] || '', paybox: set['קישור פייבוקס'] || '',
-    whatsapp: set['וואטסאפ'] || '', notice: set['הודעה בדף'] || ''
+    whatsapp: set['וואטסאפ'] || '', notice: set['הודעה בדף'] || '',
+    msgBefore: set[MSGS[0][0]] || '', msgClosed: set[MSGS[1][0]] || '', msgSoldOut: set[MSGS[2][0]] || ''
   };
 }
 
@@ -234,7 +242,8 @@ function publicState_(st) {
   st = st || state_();
   return {ok: true, open: st.open, soldOut: st.soldOut, bakeDate: st.bakeDate, bakeLabel: st.bakeLabel,
     opensAt: st.opensAt, opensLabel: st.opensLabel, closesAt: st.closesAt, breads: st.breads,
-    bit: st.bit, bitLink: st.bitLink, paybox: st.paybox, whatsapp: st.whatsapp, notice: st.notice, now: Date.now()};
+    bit: st.bit, bitLink: st.bitLink, paybox: st.paybox, whatsapp: st.whatsapp, notice: st.notice,
+    msgBefore: st.msgBefore, msgClosed: st.msgClosed, msgSoldOut: st.msgSoldOut, now: Date.now()};
 }
 
 function settings_() {
@@ -297,6 +306,16 @@ function setup() {
   makeDraftsSheet_();
   var T = setupWeeklyMenu_();
   ensureColumns_(ss.getSheetByName(SH.orders), ['מכשיר', 'מזהה']);
+
+  // "הגדרות": rows for the closed-page popup texts, added once with a default text
+  var st = ss.getSheetByName(SH.settings);
+  var have = st.getRange(1, 1, Math.max(st.getLastRow(), 1), 1).getDisplayValues().map(function (r) { return r[0].trim(); });
+  MSGS.forEach(function (m) {
+    if (have.indexOf(m[0]) >= 0) return;
+    var r = st.getLastRow() + 1;
+    st.getRange(r, 1, 1, 2).setValues([[m[0], m[1]]]);
+    st.getRange(r, 2).setWrap(true).setNote('השורה הראשונה היא הכותרת בפופאפ. אפשר לכתוב {פתיחה} או {אפייה}. Alt+Enter לשורה חדשה.');
+  });
 
   // "לפי לחם": per bread, how many were planned, ordered on the site, reserved by hand, and what is left
   var sh = ss.getSheetByName(SH.byBread) || ss.insertSheet(SH.byBread, 1);
