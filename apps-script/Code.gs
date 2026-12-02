@@ -434,7 +434,7 @@ var HIST_HEAD = ['תאריך', 'שם', 'טלפון', 'לחמים', 'יחידות
 var CRM_CALC = ['טלפון', 'שם', 'שמות נוספים', 'סטטוס', 'הזמנות', 'לחמים', 'סה״כ ₪', 'ממוצע להזמנה', 'לקוח מאז',
   'הזמנה אחרונה', 'שעת הזמנה אחרונה', 'ימים מאז', 'כל כמה שבועות', 'מועדף 1', 'מועדף 2', 'מועדף 3',
   'איסוף או חלוקה', 'פרוסה', 'תשלום מועדף', 'מכשיר', 'הגיע מ', 'מזהה'];
-var CRM_MANUAL = ['הערות', 'תגיות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו'];
+var CRM_MANUAL = ['הערות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו'];
 var NOT_CUSTOMER = 'לא לקוח';
 // the starting rules, from the merge we agreed on in the analysis. Added once, editable in "איחוד לקוחות".
 var DEFAULT_ALIASES = [
@@ -511,6 +511,9 @@ function setupCustomers_() {
     var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0].map(function (x) { return String(x).trim(); });
     if (h.indexOf('תשלום') >= 0 && h.indexOf('תשלום מועדף') < 0) sh.getRange(1, h.indexOf('תשלום') + 1).setValue('תשלום מועדף');
     if (h.indexOf('סלים שלא הושלמו') >= 0) sh.deleteColumn(h.indexOf('סלים שלא הושלמו') + 1);
+    // "תגיות" was dropped; removed only while nothing was written in it
+    var tg = h.indexOf('תגיות') + 1;
+    if (tg && sh.getLastRow() > 1 && !sh.getRange(2, tg, sh.getLastRow() - 1, 1).getDisplayValues().some(function (r) { return r[0]; })) sh.deleteColumn(tg);
   }
   if (!sh) {
     sh = ss.insertSheet(SH.customers, 0);
