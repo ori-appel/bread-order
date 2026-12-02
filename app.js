@@ -16,7 +16,7 @@
   var DEVICE = /iPad|Tablet/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'טאבלט' : (/Mobi|Android|iPhone|iPod/i.test(navigator.userAgent) ? 'טלפון' : 'מחשב');
   var newSid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
   var sid = newSid(), sentDraft = '';
-  var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0, gateOff = false;
+  var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0;
   try { var saved = JSON.parse(localStorage.getItem('bread-me') || '{}'); form.name = saved.name || ''; form.phone = saved.phone || ''; } catch (e) {}
 
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
@@ -100,9 +100,9 @@
   function gateMsg() {
     if (!S || S.open || S.cached || loadError) return null;
     var t, before = S.opensAt && S.opensAt > Date.now() + skew;
-    if (S.soldOut) t = S.msgSoldOut || 'כל הלחמים נמכרו השבוע 🙏\nתודה! נתראה בהזמנות של השבוע הבא.';
-    else if (before) t = S.msgBefore || 'ההזמנות נפתחות {פתיחה}\nאפשר להשאיר את הדף פתוח, והוא ייפתח לבד.';
-    else t = S.msgClosed || 'ההזמנות לאפייה הזו נסגרו\nנתראה בהזמנות של השבוע הבא.';
+    if (S.soldOut) t = S.msgSoldOut || 'כל הלחמים של השבוע נחטפו\nתודה 🙏 ההזמנות לשבוע הבא ייפתחו בקרוב.';
+    else if (before) t = S.msgBefore || 'ההזמנות נפתחות {פתיחה}\nלאפייה של {אפייה}. הדף ייפתח לבד, אפשר להשאיר אותו פתוח.';
+    else t = S.msgClosed || 'ההזמנות לשבוע הזה נסגרו\nתודה לכל מי שהזמין! נתראה בשבוע הבא 🍞';
     t = String(t).replace(/\{פתיחה\}/g, S.opensLabel || '').replace(/\{אפייה\}/g, S.bakeLabel || '');
     var ls = t.split(/\r?\n/);
     return {title: ls[0], body: ls.slice(1).join('\n').trim()};
@@ -111,17 +111,15 @@
     if (loadError) return '<div class="state" role="status"><b>משהו לא נטען</b>בדקו את החיבור ורעננו את הדף.</div>';
     if (!S) return '';
     if (S.open) return S.notice ? '<div class="state">' + esc(S.notice) + '</div>' : '';
-    var m = gateMsg();
-    return m ? '<div class="state" role="status"><b>' + esc(m.title) + '</b>' + esc(m.body).replace(/\n/g, '<br>') + '</div>' : '';
+    return ''; // closed: the popup says it
   }
-  // a popup over the blurred page; "להציץ בלחמים" closes it and leaves the banner above
+  // a popup over the blurred page while ordering is closed
   function gate() {
     var m = gateMsg();
-    if (!m || gateOff) return '';
+    if (!m) return '';
     return '<div class="gate" role="dialog" aria-modal="true" aria-labelledby="gt"><div class="gcard">' +
       '<img src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94">' +
       '<h2 id="gt">' + esc(m.title) + '</h2>' + (m.body ? '<p>' + esc(m.body).replace(/\n/g, '<br>') + '</p>' : '') +
-      '<button type="button" class="back" data-peek="1">להציץ בלחמים</button>' +
       '<p class="gwa">' + whatsapp() + '</p></div></div>';
   }
   function whatsapp() {
@@ -233,7 +231,6 @@
       try { navigator.clipboard.writeText(b.dataset.copy).then(done, done); } catch (err) { done(); }
       return;
     }
-    if (b.dataset.peek) { gateOff = true; render(); return; }
     if (b.dataset.go) return submit();
     if (b.dataset.again) { q = {}; view = 'form'; render(); window.scrollTo(0, 0); return; }
     if (b.dataset.notes) { notesOpen = true; render(); app.querySelector('textarea').focus(); return; }
