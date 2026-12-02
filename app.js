@@ -13,7 +13,13 @@
   var S = null, loadError = false, skew = 0;
   var q = {}, ch = {del: -1, slice: 0, pay: -1};
   var form = {name: '', phone: '', notes: ''};
-  var DEVICE = /iPad|Tablet/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'טאבלט' : (/Mobi|Android|iPhone|iPod/i.test(navigator.userAgent) ? 'טלפון' : 'מחשב');
+  // for the customers sheet: phone or computer (a tablet counts as a phone), first visit from this device or a returning one,
+  // and where the visitor came from (WhatsApp unless the link says otherwise, e.g. ?src=instagram)
+  var DEVICE = /Mobi|Android|iPhone|iPod|iPad|Tablet/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'טלפון' : 'מחשב';
+  var VISIT = 'ראשון';
+  try { if (localStorage.getItem('bread-seen')) VISIT = 'חוזר'; else localStorage.setItem('bread-seen', String(Date.now())); } catch (e) {}
+  var SRC = (location.search.match(/[?&]src=([^&#]+)/) || [])[1];
+  try { SRC = SRC ? decodeURIComponent(SRC).slice(0, 30) : 'וואטסאפ'; } catch (e) { SRC = 'וואטסאפ'; }
   var newSid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
   var sid = newSid(), sentDraft = '';
   var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0;
@@ -260,7 +266,7 @@
     }
     var items = {}, snap = [];
     breads().forEach(function (b) { if (qty(b)) { items[b.name] = qty(b); snap.push({q: qty(b), full: b.full, price: b.price}); } });
-    var order = {sid: sid, device: DEVICE, name: form.name.trim(), phone: form.phone.trim(), delivery: DEL[ch.del][0], slice: SL[ch.slice], pay: PAY[ch.pay], notes: notesOpen ? form.notes.trim() : '', items: items,
+    var order = {sid: sid, device: DEVICE, visit: VISIT, src: SRC, name: form.name.trim(), phone: form.phone.trim(), delivery: DEL[ch.del][0], slice: SL[ch.slice], pay: PAY[ch.pay], notes: notesOpen ? form.notes.trim() : '', items: items,
       website: (app.querySelector('[data-f="website"]') || {}).value || ''};
     var done = function (total) {
       last = {name: order.name, phone: order.phone, del: ch.del, slice: ch.slice, pay: ch.pay, notes: order.notes, items: snap, total: total};
