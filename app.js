@@ -27,7 +27,8 @@
 
   // ---------- data ----------
   function demoState() {
-    var now = Date.now();
+    var now = Date.now(), dm = (location.search.match(/demo=(\w+)/) || [])[1];
+    if (dm) setTimeout(function () { S.open = false; S.soldOut = dm === 'soldout'; if (dm === 'before') { S.opensAt = Date.now() + 864e5; S.opensLabel = 'ביום חמישי ב־20:00'; } render(); }, 0);
     return {ok: true, open: true, soldOut: false, bakeDate: '2026-12-07', bakeLabel: 'יום שני 7.12', opensAt: now - 1, opensLabel: '', now: now,
       bit: '', bitLink: 'https://www.bitpay.co.il/app/me/demo', paybox: '', whatsapp: '', notice: '',
       breads: [
@@ -95,13 +96,31 @@
     return (DEMO ? '<div class="demo">מצב הדגמה: ההזמנות כאן לא נשמרות</div>' : '') +
       '<header class="top"><div class="brand"><img src="img/logo-head.png" alt="הלחם של השכן" width="125" height="118">' + (title ? '<h1 class="ttl">הזמנת לחמי מחמצת</h1>' : '') + '</div><div class="when"><b>' + (S ? 'אפייה ב' + esc(S.bakeLabel) : '&nbsp;') + '</b></div></header>';
   }
+  // when ordering is closed: which popup text (from "הגדרות"; first line is the title)
+  function gateMsg() {
+    if (!S || S.open || S.cached || loadError) return null;
+    var t, before = S.opensAt && S.opensAt > Date.now() + skew;
+    if (S.soldOut) t = S.msgSoldOut || 'כל הלחמים של השבוע נחטפו\nתודה 🙏 ההזמנות לשבוע הבא ייפתחו בקרוב.';
+    else if (before) t = S.msgBefore || 'ההזמנות נפתחות {פתיחה}\nלאפייה של {אפייה}. הדף ייפתח לבד, אפשר להשאיר אותו פתוח.';
+    else t = S.msgClosed || 'ההזמנות לשבוע הזה נסגרו\nתודה לכל מי שהזמין! נתראה בשבוע הבא 🍞';
+    t = String(t).replace(/\{פתיחה\}/g, S.opensLabel || '').replace(/\{אפייה\}/g, S.bakeLabel || '');
+    var ls = t.split(/\r?\n/);
+    return {title: ls[0], body: ls.slice(1).join('\n').trim()};
+  }
   function banner() {
     if (loadError) return '<div class="state" role="status"><b>משהו לא נטען</b>בדקו את החיבור ורעננו את הדף.</div>';
     if (!S) return '';
     if (S.open) return S.notice ? '<div class="state">' + esc(S.notice) + '</div>' : '';
-    if (S.soldOut) return '<div class="state" role="status"><b>כל הלחמים נמכרו השבוע 🙏</b>תודה! נתראה בהזמנות של השבוע הבא.</div>';
-    if (S.opensAt && S.opensAt > Date.now() + skew) return '<div class="state" role="status"><b>ההזמנות נפתחות ' + esc(S.opensLabel) + '</b>אפשר להשאיר את הדף פתוח, והוא ייפתח לבד.</div>';
-    return '<div class="state" role="status"><b>ההזמנות לאפייה הזו נסגרו</b>נתראה בהזמנות של השבוע הבא.</div>';
+    return ''; // closed: the popup says it
+  }
+  // a popup over the blurred page while ordering is closed
+  function gate() {
+    var m = gateMsg();
+    if (!m) return '';
+    return '<div class="gate" role="dialog" aria-modal="true" aria-labelledby="gt"><div class="gcard">' +
+      '<img src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94">' +
+      '<h2 id="gt">' + esc(m.title) + '</h2>' + (m.body ? '<p>' + esc(m.body).replace(/\n/g, '<br>') + '</p>' : '') +
+      '<p class="gwa">' + whatsapp() + '</p></div></div>';
   }
   function whatsapp() {
     var w = (S && S.whatsapp) || (window.BREAD_CONFIG && window.BREAD_CONFIG.whatsapp) || '';
@@ -162,7 +181,8 @@
     patch(app, head(true) + '<p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
       '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94" loading="lazy"></footer>' + bar +
-      (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : ''));
+      (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : '') + gate());
+    document.documentElement.classList.toggle('gated', !!gate());
   }
   // update the page in place: only what changed is touched, so photos don't reload
   // and the order bar doesn't slide in again on every tap
