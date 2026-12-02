@@ -15,7 +15,7 @@
  */
 var TZ = 'Asia/Jerusalem';
 var SH = {settings: 'הגדרות', menu: 'תפריט', orders: 'הזמנות', drafts: 'לא הושלמו', byBread: 'לפי לחם', week: 'השבוע',
-  customers: 'לקוחות', history: 'היסטוריה', aliases: 'איחוד לקוחות', gifts: 'פינוקים'};
+  customers: 'לקוחות', history: 'היסטוריה', aliases: 'איחוד לקוחות', gifts: 'פינוקים', names: 'שמות שבחרת'};
 // gifts and compensations, typed by hand in "פינוקים". The number is the default ₪ value when the cell is left empty.
 var GIFT_TYPES = [['לחם מתנה', 24], ['חצי לחם מתנה', 12], ['לחם חינם כפיצוי', 24], ['הנחה כפיצוי', 0]];
 var DELIVERY = ['איסוף ממכמורת', 'חלוקה במכמורת', 'חלוקה בגוש ויתקין'];
@@ -497,6 +497,40 @@ var BREAD_KEYS = [['תאנים', 'תאנים ופרג'], ['פרג', 'אגוזי 
   ['100% מלא', 'מלא']];
 var ORDER_COLS = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור', 'מכשיר', 'מזהה', 'ביקור', 'הגיע מ'];
 
+// a name you type in "לקוחות" is kept: it is saved here (by customer) and wins over the calculated name.
+// Clearing the cell goes back to the calculated name.
+function onEdit(e) {
+  try {
+    var r = e && e.range;
+    if (!r || r.getSheet().getName() !== SH.customers || r.getRow() < 2) return;
+    var sh = r.getSheet();
+    var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
+    var nc = head.indexOf('שם') + 1, ic = head.indexOf('מזהה') + 1;
+    if (!nc || !ic || nc < r.getColumn() || nc > r.getLastColumn()) return;
+    var names = sh.getRange(r.getRow(), nc, r.getNumRows(), 1).getDisplayValues();
+    var ids = sh.getRange(r.getRow(), ic, r.getNumRows(), 1).getDisplayValues();
+    var ov = nameOverrides_();
+    ids.forEach(function (id, i) {
+      id = String(id[0]); var n = String(names[i][0]).trim();
+      if (!id) return;
+      if (n) ov[id] = n; else delete ov[id];
+    });
+    saveNameOverrides_(ov);
+  } catch (err) {}
+}
+function nameOverrides_() {
+  var sh = ss_().getSheetByName(SH.names), ov = {};
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) { if (r[0] && r[1]) ov[r[0]] = r[1]; });
+  return ov;
+}
+function saveNameOverrides_(ov) {
+  var ss = ss_(), sh = ss.getSheetByName(SH.names);
+  if (!sh) { sh = ss.insertSheet(SH.names); sh.setRightToLeft(true); sh.getRange('A:A').setNumberFormat('@'); sh.hideSheet(); }
+  sh.clearContents();
+  var rows = [['מזהה', 'השם שבחרת']].concat(Object.keys(ov).map(function (k) { return [k, ov[k]]; }));
+  sh.getRange(1, 1, rows.length, 2).setValues(rows);
+}
+
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('🍞 לקוחות')
     .addItem('רענון הלקוחות עכשיו', 'rebuildCustomers')
@@ -772,6 +806,8 @@ function computeCustomers_() {
     var w = first(o.name);
     if (w) (byFirst[w] = byFirst[w] || {})[o.key] = 1;
   });
+  var NAMES = nameOverrides_(); // names you typed in "לקוחות" find their customer too (e.g. in "פינוקים")
+  Object.keys(NAMES).forEach(function (id) { full[norm_(NAMES[id])] = id; });
   var junk = /שמור|שמוור|שייר|לשיור|shamur|לבדוק|^שמו$|^שחור$|^מור$/i;
   // a bread name is never a person ("זרעים" with "טלי" in the phone field is טלי's order)
   var isBread = function (w) { return BREAD_KEYS.some(function (k) { return k[0] === w || k[1] === w; }); };
@@ -899,6 +935,7 @@ function computeCustomers_() {
       'פינוקים': c.gifts || '', 'שווי פינוקים ₪': c.gifts ? Math.round(c.giftSum) : '', 'פינוק אחרון': c.giftLast.trim(),
       'מזהה': k
     };
+    if (NAMES[k]) { v['שמות נוספים'] = [v['שם']].concat(names.slice(1, 3)).filter(function (x) { return x && x !== NAMES[k]; }).join(', '); v['שם'] = NAMES[k]; }
     out[k] = {total: c.total, row: CRM_CALC.map(function (h) { return v[h] === undefined ? '' : v[h]; })};
   });
   return out;
