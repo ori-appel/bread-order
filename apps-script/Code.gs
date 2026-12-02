@@ -773,11 +773,13 @@ function computeCustomers_() {
     if (w) (byFirst[w] = byFirst[w] || {})[o.key] = 1;
   });
   var junk = /שמור|שמוור|שייר|לשיור|shamur|לבדוק|^שמו$|^שחור$|^מור$/i;
+  // a bread name is never a person ("זרעים" with "טלי" in the phone field is טלי's order)
+  var isBread = function (w) { return BREAD_KEYS.some(function (k) { return k[0] === w || k[1] === w; }); };
   // one-word names that only ever appear without a phone (סאלח, לני...) are customers too
   var nameKeys = {};
   recs.forEach(function (o) {
     var n = norm_(o.name);
-    if (o.key || !n || /[\d\s,]/.test(n) || junk.test(n) || byFirst[n] || A.name[n] || full[n]) return;
+    if (o.key || !n || /[\d\s,]/.test(n) || junk.test(n) || byFirst[n] || A.name[n] || full[n] || isBread(n)) return;
     nameKeys[n] = 'שם:' + n;
   });
   var word = function (w) {
