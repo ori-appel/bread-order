@@ -16,7 +16,7 @@
   var DEVICE = /iPad|Tablet/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'טאבלט' : (/Mobi|Android|iPhone|iPod/i.test(navigator.userAgent) ? 'טלפון' : 'מחשב');
   var newSid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
   var sid = newSid(), sentDraft = '';
-  var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0, ptabOpen = false;
+  var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0;
   try { var saved = JSON.parse(localStorage.getItem('bread-me') || '{}'); form.name = saved.name || ''; form.phone = saved.phone || ''; } catch (e) {}
 
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
@@ -109,62 +109,26 @@
     var n = String(w).replace(/\D/g, '').replace(/^0/, '972');
     return 'שאלות? <a href="https://wa.me/' + n + '" target="_blank" rel="noopener">כתבו לי בוואטסאפ</a>';
   }
-  // the order summary, ready to send on WhatsApp
-  function waNum() {
-    var w = (S && S.whatsapp) || (window.BREAD_CONFIG && window.BREAD_CONFIG.whatsapp) || '';
-    return String(w).replace(/\D/g, '').replace(/^0/, '972');
-  }
-  function waText(L) {
-    var t = ['היי, זו ההזמנה שלי ל' + S.bakeLabel + ' 🍞', ''];
-    L.items.forEach(function (x) { t.push(x.q + ' × ' + x.full + ' · ₪' + x.q * x.price); });
-    t.push('סה״כ: ₪' + L.total, '');
-    t.push(DEL[L.del][0] + ' · ' + DEL[L.del][1]);
-    if (L.slice === 0) t.push('פרוס');
-    t.push('תשלום: ' + PAY[L.pay] + (L.pay === 1 && S.bit ? ' למספר ' + S.bit : '') + (L.pay === 2 && S.paybox ? ' ' + S.paybox : ''));
-    if (L.notes) t.push('הערה: ' + L.notes);
-    t.push('', 'שם: ' + L.name);
-    return t.join('\n');
-  }
-  function waButton(L) {
-    var n = waNum();
-    var href = 'https://wa.me/' + (n || '') + '?text=' + encodeURIComponent(waText(L));
-    return '<a class="wab" href="' + href + '" target="_blank" rel="noopener">' + WA_ICON + '<span>לשלוח לי את ההזמנה בוואטסאפ</span></a>' +
-      '<p class="wanote">נפתח וואטסאפ עם סיכום ההזמנה, רק ללחוץ שליחה&nbsp;🙂</p>';
-  }
-  var WA_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>';
-  function payNote(p, pick) {
-    var day = pick ? 'ביום האיסוף' : 'ביום החלוקה';
-    if (p === 1 && S.bitLink) return 'אפשר לשלם בביט כבר עכשיו בלשונית שבצד, או ' + day + '.';
-    if (p === 2 && /^https:\/\//.test(S.paybox || '')) return 'אפשר לשלם בפייבוקס כבר עכשיו בלשונית שבצד, או ' + day + '.';
-    if (p === 1) return S.bit ? 'אפשר להעביר בביט ' + day + ' למספר <bdi dir="ltr">' + esc(S.bit) + '</bdi>.' : 'אפשר להעביר בביט ' + day + '.';
-    if (p === 2) return S.paybox ? 'אפשר להעביר בפייבוקס ' + day + ': <a href="' + esc(S.paybox) + '" target="_blank" rel="noopener">לקישור</a>.' : 'אפשר להעביר בפייבוקס ' + day + '.';
-    if (p === 3) return pick ? 'אין לחץ, אפשר להחליט עד יום האיסוף: ביט או פייבוקס, ובמזומן בתיאום מראש.' : 'אין לחץ, אפשר להחליט ביום החלוקה: מזומן, ביט או פייבוקס.';
-    return pick ? 'משלמים במזומן כשנפגשים. אם אפשר, בסכום מדויק 🙂' : 'משלמים במזומן כשהלחם מגיע. אם אפשר, בסכום מדויק 🙂';
-  }
   // Bit / PayBox personal links can't carry an amount, so the amount is shown big with a copy button
   function payLink(L) {
     var url = L.pay === 1 ? S.bitLink : (L.pay === 2 && /^https:\/\//.test(S.paybox || '') ? S.paybox : '');
     if (!url || !/^https:\/\//.test(url)) return '';
     var name = L.pay === 1 ? 'ביט' : 'פייבוקס';
-    // a small tab on the right edge that slides open, so it doesn't take room on the page
-    return '<div class="ptab' + (L.pay === 1 ? ' bitb' : '') + (ptabOpen ? ' open' : '') + '">' +
-      '<button type="button" class="ptab-h" data-ptab="1" aria-expanded="' + ptabOpen + '"><span class="arr" aria-hidden="true">‹</span><span>' + name + '</span><b>₪' + L.total + '</b></button>' +
-      '<div class="ptab-p"><div class="amt"><span>סכום לתשלום</span><b>₪' + L.total + '</b></div>' +
-      '<button type="button" class="cp" data-copy="' + L.total + '">העתקת הסכום</button>' +
-      '<a class="payb" href="' + esc(url) + '" target="_blank" rel="noopener">לתשלום ב' + name + '</a>' +
-      '<p class="pyh">ב' + name + ' מקלידים את הסכום: ₪' + L.total + '</p></div></div>';
+    return '<div class="paylink"><div class="amt"><span>סכום לתשלום</span><b>₪' + L.total + '</b><button type="button" class="cp" data-copy="' + L.total + '">העתקת הסכום</button></div>' +
+      '<a class="payb' + (L.pay === 1 ? ' bitb' : '') + '" href="' + esc(url) + '" target="_blank" rel="noopener">לתשלום ב' + name + '</a></div>';
   }
   function doneView() {
     var L = last;
     var lines = L.items.map(function (x) { return '<div><span>' + x.q + ' × ' + esc(x.full) + '</span><span>₪' + x.q * x.price + '</span></div>'; }).join('');
-    return head() + '<div class="done"><img class="bman" src="img/breadman.png" alt="" width="62" height="96">' +
+    return (DEMO ? '<div class="demo">מצב הדגמה: ההזמנות כאן לא נשמרות</div>' : '') + '<div class="done"><img class="bman" src="img/breadman.png" alt="" width="62" height="96">' +
       '<h3 tabindex="-1">תודה ' + esc(L.name.split(/\s+/)[0]) + ', ההזמנה נקלטה</h3>' +
       '<p class="sub">' + (L.del === 0 ? 'הלחם שלך יחכה לך ב' + esc(S.bakeLabel) + ' מ־8:00. ' + (L.pay === 1 || L.pay === 2 ? 'הכתובת תישלח בוואטסאפ.' : 'משלמים במזומן? כתבו לי בוואטסאפ ונתאם מראש איפה ומתי.') : 'הלחם שלך יאפה ב' + esc(S.bakeLabel) + ' ומגיע באותו ערב.') + '</p>' +
       '<div class="rcpt"><div class="lines">' + lines + '</div><div class="tot"><span>סה״כ</span><span>₪' + L.total + '</span></div>' +
       '<dl class="kv"><dt>' + (L.del === 0 ? 'איסוף' : 'חלוקה') + '</dt><dd>' + esc(DEL[L.del][0] + ' · ' + DEL[L.del][1]) + '</dd><dt>פרוסה</dt><dd>' + SL[L.slice] + '</dd><dt>טלפון</dt><dd><bdi dir="ltr">' + esc(L.phone) + '</bdi></dd>' + (L.notes ? '<dt>הערה</dt><dd>' + esc(L.notes) + '</dd>' : '') + '</dl>' +
-      '<div class="paynote">' + payNote(L.pay, L.del === 0) + '</div></div>' + waButton(L) +
+      '</div>' + payLink(L) +
       '<p class="sub" style="font-size:14px"><span style="color:var(--leaf);font-weight:700">✓</span> צריך לשנות משהו? ' + whatsapp().replace('שאלות? ', '') + '.</p>' +
-      (S.open ? '<button type="button" class="back" data-again="1">להזמנה נוספת</button>' : '') + '</div>' + payLink(L);
+      (S.open ? '<button type="button" class="back" data-again="1">להזמנה נוספת</button>' : '') +
+      '<img class="dlogo" src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94"></div>';
   }
   function render() {
     if (view === 'done') { app.innerHTML = doneView(); return; }
@@ -242,14 +206,13 @@
   app.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.ptab) { ptabOpen = !ptabOpen; var pt = b.parentNode; pt.classList.toggle('open', ptabOpen); b.setAttribute('aria-expanded', ptabOpen); return; }
     if (b.dataset.copy) {
       var done = function () { b.textContent = 'הועתק ✓'; };
       try { navigator.clipboard.writeText(b.dataset.copy).then(done, done); } catch (err) { done(); }
       return;
     }
     if (b.dataset.go) return submit();
-    if (b.dataset.again) { q = {}; ptabOpen = false; view = 'form'; render(); window.scrollTo(0, 0); return; }
+    if (b.dataset.again) { q = {}; view = 'form'; render(); window.scrollTo(0, 0); return; }
     if (b.dataset.notes) { notesOpen = true; render(); app.querySelector('textarea').focus(); return; }
     if (b.dataset.z !== undefined) { if (!b.closest('.out')) openZoom(+b.dataset.z); return; }
     if (b.dataset.a) {
