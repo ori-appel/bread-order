@@ -433,7 +433,7 @@ var HISTORY_FILES = [
 var HIST_HEAD = ['תאריך', 'שם', 'טלפון', 'לחמים', 'יחידות', 'סה״כ ₪', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'קובץ'];
 var CRM_CALC = ['טלפון', 'שם', 'שמות נוספים', 'סטטוס', 'הזמנות', 'לחמים', 'סה״כ ₪', 'ממוצע להזמנה', 'לקוח מאז',
   'הזמנה אחרונה', 'שעת הזמנה אחרונה', 'ימים מאז', 'כל כמה שבועות', 'מועדף 1', 'מועדף 2', 'מועדף 3',
-  'איסוף או חלוקה', 'פרוסה', 'תשלום', 'מכשיר', 'הגיע מ', 'סלים שלא הושלמו', 'מזהה'];
+  'איסוף או חלוקה', 'פרוסה', 'תשלום מועדף', 'מכשיר', 'הגיע מ', 'מזהה'];
 var CRM_MANUAL = ['הערות', 'תגיות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו'];
 var NOT_CUSTOMER = 'לא לקוח';
 // the starting rules, from the merge we agreed on in the analysis. Added once, editable in "איחוד לקוחות".
@@ -451,7 +451,27 @@ var DEFAULT_ALIASES = [
   ['נטע מפתח', '0502505595', 'נטע אלחנני'], ['נטע המפתח', '0502505595', 'נטע אלחנני'],
   ['דנה', '0522498340', 'דנה בלי שם משפחה = דנה ליפמן'],
   ['כרמל', '0524650133', 'כרמל בלי שם משפחה = כרמל בנצור'],
-  ['נועם', '0546869386', 'נועם בלי שם משפחה = נועם דהן']
+  ['נועם', '0546869386', 'נועם בלי שם משפחה = נועם דהן'],
+  ['פצ׳יץ׳', NOT_CUSTOMER, 'הזמנות בדיקה'],
+  // what Ori sorted out on 2.12.2026
+  ['נויצ', '0525888690', 'נוי גלבוע'],
+  ['שומר מבואות ים', 'סאלח', 'סאלח'],
+  ['תיקי זיתים', 'תיקי', 'אותה תיקי'],
+  ['0527395073', '0528739803', 'ברק, בעלה של מירב קופרברג'],
+  ['ברק', '0528739803', 'ברק, בעלה של מירב קופרברג'],
+  ['דוריתדורית', '0544260526', 'דורית ווקנין'], ['דורחת', '0544260526', 'דורית ווקנין'],
+  ['טלי זרעים', '0544541015', 'טלי לביא'],
+  ['ספיישל וכוסמין לליה', '0524258989', 'ליה ועומי'],
+  ['צימוקים מאיה', '0542107744', 'מאיה מתתיהו'],
+  ['שוקיהן', '0549169328', 'משפחת דורון'], ['שוקייהו', '0549169328', 'משפחת דורון'],
+  // obvious typos
+  ['נוצה', '0527995888', 'ניצה חדידה'], ['גרולה', '0505317992', 'גאולה'], ['גאולנ', '0505317992', 'גאולה'],
+  ['זהית', '0544519746', 'זהבית'], ['הבית', '0544519746', 'זהבית'], ['אעות', '0523411006', 'רעות'],
+  ['ורדית', '0503509950', 'ורדית שריד'], ['ואדית', '0503509950', 'ורדית שריד'], ['ןורדית', '0503509950', 'ורדית שריד'],
+  ['תפ לב', '0507811986', 'תם לב'], ['צלם לב', '0507811986', 'תם לב'], ['נאע גצ', '0524294362', 'נטע גל'],
+  ['למי', '0505892153', 'מלי'], ['כנת', '0528828689', 'ענת ברמן'], ['קטי', '0524400105', 'קאי'],
+  ['ג׳וני', '0523662377', 'יהונתן מלכה'], ['גוני', '0523662377', 'יהונתן מלכה'], ['רוצי', '0544501158', 'רותי ליפמן'],
+  ['לקוחה', '0546869386', 'נועם, "לקוחה מספר 1"'], ['אורחי', '0506464395', 'אורלי']
 ];
 // short bread names; the first match wins, so "תאנים ופרג" is checked before "פרג"
 var BREAD_KEYS = [['תאנים', 'תאנים ופרג'], ['פרג', 'אגוזי מלך עטוף בפרג'], ['כפרי עם אגוזי', 'כפרי אגוזים'],
@@ -482,7 +502,16 @@ function setupCustomers_() {
     al.setColumnWidths(1, 2, 220);
     al.setColumnWidth(3, 320);
   }
+  // rules added in later versions are appended once, your own rows stay as they are
+  var haveA = al.getRange(1, 1, al.getLastRow(), 1).getDisplayValues().map(function (r) { return norm_(r[0]); });
+  var missing = DEFAULT_ALIASES.filter(function (d) { return haveA.indexOf(norm_(d[0])) < 0; });
+  if (missing.length) al.getRange(al.getLastRow() + 1, 1, missing.length, 3).setValues(missing);
   var sh = ss.getSheetByName(SH.customers);
+  if (sh) { // columns that changed name or were dropped
+    var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0].map(function (x) { return String(x).trim(); });
+    if (h.indexOf('תשלום') >= 0 && h.indexOf('תשלום מועדף') < 0) sh.getRange(1, h.indexOf('תשלום') + 1).setValue('תשלום מועדף');
+    if (h.indexOf('סלים שלא הושלמו') >= 0) sh.deleteColumn(h.indexOf('סלים שלא הושלמו') + 1);
+  }
   if (!sh) {
     sh = ss.insertSheet(SH.customers, 0);
     sh.setRightToLeft(true);
@@ -567,41 +596,53 @@ function importHistory() {
   return rows.length;
 }
 
-/** בונה מחדש את העמודות המחושבות בלשונית "לקוחות". רץ לבד כל 10 דקות. */
+/** בונה מחדש את הלשונית "לקוחות": קבועים, חדשים, מזדמנים ורדומים, ובכל קבוצה לפי א׳-ת׳. רץ לבד כל 10 דקות. */
 function rebuildCustomers() {
   var lock = LockService.getDocumentLock();
   if (!lock.tryLock(20000)) return;
   try {
-    var ss = ss_();
-    var sh = ss.getSheetByName(SH.customers);
+    var sh = ss_().getSheetByName(SH.customers);
     if (!sh) return;
     var custs = computeCustomers_();
     var lastCol = Math.max(sh.getLastColumn(), 1);
     var head = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(function (h) { return String(h).trim(); });
-    var cols = CRM_CALC.map(function (n) { return head.indexOf(n) + 1; });
-    var idCol = cols[CRM_CALC.indexOf('מזהה')];
-    if (!idCol) throw new Error('חסרה העמודה "מזהה" בלשונית לקוחות');
+    var idCol = head.indexOf('מזהה');
+    if (idCol < 0) throw new Error('חסרה העמודה "מזהה" בלשונית לקוחות');
+    var calcAt = CRM_CALC.map(function (n) { return head.indexOf(n); });
+    var isCalc = head.map(function (h) { return CRM_CALC.indexOf(h) >= 0; });
+    // what you typed yourself (every column that is not calculated), by customer
     var n = Math.max(sh.getLastRow() - 1, 0);
-    var ids = n ? sh.getRange(2, idCol, n, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
-    var at = {};
-    ids.forEach(function (id, i) { if (id) at[id] = i; });
-    // new customers go below the existing rows, biggest first
-    var fresh = Object.keys(custs).filter(function (k) { return !(k in at); })
-      .sort(function (a, b) { return custs[b].total - custs[a].total; });
-    fresh.forEach(function (k) { at[k] = ids.length; ids.push(k); });
-    var rows = ids.map(function (id) {
-      var c = custs[id];
-      if (c) return c.row;
-      var r = CRM_CALC.map(function () { return ''; });
-      if (id) { r[CRM_CALC.indexOf('מזהה')] = id; r[CRM_CALC.indexOf('סטטוס')] = 'אוחד או נמחק'; }
-      return r;
+    var old = n ? sh.getRange(2, 1, n, lastCol).getValues() : [];
+    var mine = {};
+    old.forEach(function (r) {
+      var id = String(r[idCol]);
+      if (!id) return;
+      var any = r.some(function (v, j) { return !isCalc[j] && v !== '' && v !== null; });
+      if (any) mine[id] = r;
     });
-    if (!rows.length) return;
-    // column by column, so the manual columns are never touched
-    CRM_CALC.forEach(function (name, j) {
-      if (!cols[j]) return;
-      sh.getRange(2, cols[j], rows.length, 1).setValues(rows.map(function (r) { return [r[j]]; }));
+    var rows = [];
+    var add = function (id, calc) {
+      var r = head.map(function (h, j) { return isCalc[j] ? '' : (mine[id] ? mine[id][j] : ''); });
+      CRM_CALC.forEach(function (name, i) { if (calcAt[i] >= 0) r[calcAt[i]] = calc[i]; });
+      rows.push(r);
+    };
+    Object.keys(custs).forEach(function (id) { add(id, custs[id].row); });
+    // a customer that was merged away but has your notes stays, so nothing you wrote is lost
+    Object.keys(mine).forEach(function (id) {
+      if (custs[id]) return;
+      var calc = CRM_CALC.map(function () { return ''; });
+      calc[CRM_CALC.indexOf('מזהה')] = id;
+      calc[CRM_CALC.indexOf('שם')] = old.filter(function (r) { return String(r[idCol]) === id; })[0][head.indexOf('שם')] || '';
+      calc[CRM_CALC.indexOf('סטטוס')] = 'אוחד או נמחק';
+      add(id, calc);
     });
+    var rank = {'קבוע': 1, 'חדש': 2, 'מזדמן': 3, 'רדום': 4};
+    var st = head.indexOf('סטטוס'), nm = head.indexOf('שם');
+    rows.sort(function (x, y) {
+      return (rank[x[st]] || 9) - (rank[y[st]] || 9) || String(x[nm]).localeCompare(String(y[nm]), 'he');
+    });
+    if (n) sh.getRange(2, 1, n, lastCol).clearContent();
+    if (rows.length) sh.getRange(2, 1, rows.length, lastCol).setValues(rows);
   } finally {
     lock.releaseLock();
   }
@@ -647,7 +688,7 @@ function computeCustomers_() {
     return k;
   };
   var first = function (n) { return norm_(n).split(/[\s,]+/)[0] || ''; };
-  recs.forEach(function (o) { var p = phone9_(o.phone); o.key = p ? follow(p) : ''; });
+  recs.forEach(function (o) { var p = phone9_(o.phone); o.key = p ? follow(p) : ''; o.byPhone = !!p; });
   // typos: a phone one or two digits off a more common phone with the same first name
   var cnt = {}, firsts = {};
   recs.forEach(function (o) {
@@ -677,31 +718,66 @@ function computeCustomers_() {
     if (w) (byFirst[w] = byFirst[w] || {})[o.key] = 1;
   });
   var junk = /שמור|שמוור|שייר|לשיור|shamur|לבדוק|^שמו$|^שחור$|^מור$/i;
+  // one-word names that only ever appear without a phone (סאלח, לני...) are customers too
+  var nameKeys = {};
+  recs.forEach(function (o) {
+    var n = norm_(o.name);
+    if (o.key || !n || /[\d\s,]/.test(n) || junk.test(n) || byFirst[n] || A.name[n] || full[n]) return;
+    nameKeys[n] = 'שם:' + n;
+  });
+  var word = function (w) {
+    if (!w) return '';
+    if (A.name[w]) return A.name[w];
+    if (byFirst[w] && Object.keys(byFirst[w]).length === 1) return Object.keys(byFirst[w])[0];
+    return nameKeys[w] || '';
+  };
+  // everyone named in a free-text name, e.g. "ניצה, אורלי ואניק" or "רעות כוסמין, ניצה זיתים"
+  var people = function (text) {
+    var found = [];
+    text.split(/[\s,+\/\-–]+/).forEach(function (w) {
+      var k = word(w) || (w.length > 2 && w.charAt(0) === 'ו' ? word(w.slice(1)) : '');
+      if (k && k !== NOT_CUSTOMER) { k = follow(k); if (found.indexOf(k) < 0) found.push(k); }
+    });
+    return found;
+  };
+  var extraRecs = [];
   recs.forEach(function (o) {
     if (o.key) return;
-    var n = norm_(o.name), extra = norm_(o.phone), w = first(o.name);
+    var n = norm_(o.name), extra = norm_(o.phone);
     var both = extra && !/\d/.test(extra) && extra !== n ? n + ' ' + extra : '';
     var k = (both && (A.name[both] || full[both])) || A.name[n] || full[n] || '';
-    if (!k && n.indexOf(',') < 0 && !junk.test(n)) {
-      k = A.name[w] || '';
-      if (!k && byFirst[w] && Object.keys(byFirst[w]).length === 1) k = Object.keys(byFirst[w])[0];
+    if (k) { o.key = k === NOT_CUSTOMER ? k : follow(k); return; }
+    var ppl = people(both || n);
+    if (ppl.length === 1) { o.key = ppl[0]; return; }
+    if (ppl.length > 1) { // one order for a few people: the breads and the money are split evenly
+      var share = 1 / ppl.length;
+      o.key = ppl[0]; o.share = share;
+      ppl.slice(1).forEach(function (pk) {
+        var c = {}; for (var f in o) c[f] = o[f];
+        c.key = pk; extraRecs.push(c);
+      });
+      return;
     }
-    if (k && k !== NOT_CUSTOMER) k = follow(k);
-    if (!k && n && !/\d/.test(n) && n.indexOf(',') < 0 && !junk.test(n)) k = 'שם:' + n;
-    o.key = k;
+    if (n && !/\d/.test(n) && n.indexOf(',') < 0 && !junk.test(n)) o.key = 'שם:' + n;
   });
+  recs = recs.concat(extraRecs);
 
   // ----- add it up -----
   var C = {};
   recs.forEach(function (o) {
     if (!o.key || o.key === NOT_CUSTOMER) return;
-    var c = C[o.key] || (C[o.key] = {names: {}, days: {}, units: 0, total: 0, items: {}, del: {}, slice: {}, pay: {},
+    var c = C[o.key] || (C[o.key] = {names: {}, sure: {}, days: {}, units: 0, total: 0, items: {}, del: {}, slice: {}, pay: {},
       first: '', last: '', time: '', device: '', src: ''});
+    // the name shown: names written with a phone count most, an order split between people not at all
     var nm = String(o.name).trim().replace(/\s+/g, ' ');
-    if (nm) c.names[nm] = (c.names[nm] || 0) + 1;
+    if (nm && !o.share) {
+      c.names[nm] = (c.names[nm] || 0) + 1;
+      if (o.byPhone || 'שם:' + norm_(nm) === o.key) c.sure[nm] = 1;
+    }
     if (o.day) c.days[o.day] = 1;
-    c.total += o.total;
-    Object.keys(o.items).forEach(function (b) { c.items[b] = (c.items[b] || 0) + o.items[b]; c.units += o.items[b]; });
+    var sh = o.share || 1;
+    c.total += o.total * sh;
+    Object.keys(o.items).forEach(function (b) { c.items[b] = (c.items[b] || 0) + o.items[b] * sh; c.units += o.items[b] * sh; });
     tally_(c.del, o.delivery); tally_(c.slice, o.slice); tally_(c.pay, o.pay === 'טרם החלטתי' ? '' : o.pay);
     if (o.when && (!c.first || o.when < c.first)) c.first = o.when;
     if (o.when && (!c.last || o.when >= c.last)) {
@@ -711,28 +787,22 @@ function computeCustomers_() {
       if (o.src) c.src = o.src;
     }
   });
-  // carts that were started and not sent
-  var dr = ss.getSheetByName(SH.drafts);
-  var drafts = {};
-  if (dr && dr.getLastRow() > 1) {
-    dr.getRange(2, 4, dr.getLastRow() - 1, 1).getDisplayValues().forEach(function (r) {
-      var p = phone9_(r[0]);
-      if (p) { p = follow(top(follow(p))); drafts[p] = (drafts[p] || 0) + 1; }
-    });
-  }
-
   var today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   var out = {};
   Object.keys(C).forEach(function (k) {
     var c = C[k];
-    // the most common full name (first + last) if there is one, otherwise the most common name
+    // the name shown: written with the phone first, then a full name (first + last), then the most common
     var words = function (x) { return x.split(' ').length > 1 ? 1 : 0; };
-    var names = Object.keys(c.names).sort(function (a, b) { return words(b) - words(a) || c.names[b] - c.names[a] || b.length - a.length; });
+    var sure = function (x) { return c.sure[x] ? 1 : 0; };
+    var heb = function (x) { return /[\u05d0-\u05ea]/.test(x) ? 1 : 0; };
+    var names = Object.keys(c.names).sort(function (a, b) {
+      return sure(b) - sure(a) || words(b) - words(a) || heb(b) - heb(a) || c.names[b] - c.names[a] || b.length - a.length;
+    });
     var orders = Object.keys(c.days).length || 1;
     var since = c.last ? daysBetween_(c.last, today) : '';
     var span = c.first && c.last ? daysBetween_(c.first, c.last) : 0;
     var fav = Object.keys(c.items).sort(function (a, b) { return c.items[b] - c.items[a]; })
-      .slice(0, 3).map(function (b) { return b + ' (' + c.items[b] + ')'; });
+      .slice(0, 3).map(function (b) { return b + ' (' + r1_(c.items[b]) + ')'; });
     var status = since !== '' && since > 42 ? 'רדום' :
       orders === 1 && since !== '' && since <= 60 ? 'חדש' : orders >= 5 ? 'קבוע' : 'מזדמן';
     var v = {
@@ -741,7 +811,7 @@ function computeCustomers_() {
       'שמות נוספים': names.slice(1, 4).join(', '),
       'סטטוס': status,
       'הזמנות': orders,
-      'לחמים': c.units,
+      'לחמים': r1_(c.units),
       'סה״כ ₪': Math.round(c.total),
       'ממוצע להזמנה': Math.round(c.total / orders),
       'לקוח מאז': c.first,
@@ -750,9 +820,8 @@ function computeCustomers_() {
       'ימים מאז': since,
       'כל כמה שבועות': orders > 1 ? Math.round(span / 7 / (orders - 1) * 10) / 10 : '',
       'מועדף 1': fav[0] || '', 'מועדף 2': fav[1] || '', 'מועדף 3': fav[2] || '',
-      'איסוף או חלוקה': most_(c.del), 'פרוסה': most_(c.slice), 'תשלום': most_(c.pay),
+      'איסוף או חלוקה': most_(c.del), 'פרוסה': most_(c.slice), 'תשלום מועדף': most_(c.pay),
       'מכשיר': c.device, 'הגיע מ': c.src,
-      'סלים שלא הושלמו': drafts[k] || '',
       'מזהה': k
     };
     out[k] = {total: c.total, row: CRM_CALC.map(function (h) { return v[h] === undefined ? '' : v[h]; })};
@@ -802,6 +871,7 @@ function digitDiff_(a, b) {
   for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
   return n;
 }
+function r1_(x) { return Math.round(x * 10) / 10; }
 function tally_(t, v) { v = String(v || '').trim(); if (v) t[v] = (t[v] || 0) + 1; }
 function most_(t) { return Object.keys(t).sort(function (a, b) { return t[b] - t[a]; })[0] || ''; }
 // a date in any of the formats the sheets show -> {day: 'yyyy-MM-dd', time: 'HH:mm'}
