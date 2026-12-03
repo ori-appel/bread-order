@@ -761,6 +761,12 @@
       notes: o ? o.notes : '', total: o && Math.abs(o.total - orderTotal(o.items, o.gift)) > 0.004 ? String(o.total) : '', q: '', picked: !!(o || c), sure: false,
       gift: o && o.gift ? JSON.parse(JSON.stringify(o.gift)) : {}, giftType: o && o.giftType || 'לחם מתנה'};
   }
+  // breads you bake one less of, to bake one more of a bread that ran out (a settings row; never זיתים unless you add it there)
+  function donors(n, leftOf) {
+    var list = String(set('מורידים מהם כשחסר') || 'זרעים, כוסמין, ספיישל').split(/[,،]/).map(function (x) { x = x.trim(); return x === 'ספיישל' ? special() : matchBread(x, weekBreads()); })
+      .filter(function (x, i, a) { return x && x !== n && a.indexOf(x) === i && leftOf(x) > 0; });
+    return list.sort(function (a, b) { return leftOf(b) - leftOf(a); });
+  }
   function validPay(p) { return ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'].indexOf(p) >= 0 ? p : ''; }
   function shOrder() {
     var s = S, wb = weekBreads(), o = ordered();
@@ -768,13 +774,20 @@
     var names = wb.map(function (b) { return b.name; });
     Object.keys(s.items).forEach(function (k) { if (names.indexOf(k) < 0) names.push(k); });
     var over = [];
+    var leftOf = function (n) { var m = menuBy(n); return (m ? m.stock : 0) - (o[n] || 0) + (mine[n] || 0) - (s.items[n] || 0); };
     var breads = names.map(function (n) {
-      var m = menuBy(n), q = s.items[n] || 0, left = (m ? m.stock : 0) - (o[n] || 0) + (mine[n] || 0) - q;
+      var m = menuBy(n), q = s.items[n] || 0, left = leftOf(n);
       if (q && left < 0) over.push(n);
+      var swap = '';
+      if (q && left < 0 && m) { // bake one more of it, one less of a bread that has the most left
+        var ds = donors(n, leftOf), pick = ds.indexOf(s.donor && s.donor[n]) >= 0 ? s.donor[n] : ds[0];
+        if (pick) swap = '<div class="swap"><button class="b s p" data-a="swapStock" data-n="' + esc(n) + '" data-y="' + esc(pick) + '">לאפות עוד ' + esc(n) + ' במקום ' + esc(pick) + '</button>' +
+          (ds.length > 1 ? '<span class="sm mut">או במקום ' + ds.filter(function (d) { return d !== pick; }).map(function (d) { return '<button class="link" data-a="donor" data-n="' + esc(n) + '" data-y="' + esc(d) + '">' + esc(d) + '</button>'; }).join(' · ') + '</span>' : '') + '</div>';
+      }
       var g = Math.min(s.gift[n] || 0, q);
       return '<div><div class="grow"><b>' + esc(n) + '</b><small>' + (m ? nis(m.price) + ' · ' : '') + (left >= 0 ? 'נשארו ' + left : 'מעל המלאי ב־' + (-left)) + '</small>' +
         (q ? '<button class="link" data-a="giftq" data-n="' + esc(n) + '" style="font-size:13px">' + (g ? '🎁 ' + g + ' פינוק' + (g < q ? ' · עוד' : ' · ביטול') : '🎁 לסמן כפינוק') + '</button>' : '') + '</div>' +
-        '<div class="stp big"><button data-a="qty" data-n="' + esc(n) + '" data-d="1" aria-label="עוד">+</button><output>' + q + '</output><button data-a="qty" data-n="' + esc(n) + '" data-d="-1"' + (q ? '' : ' disabled') + ' aria-label="פחות">−</button></div></div>';
+        '<div class="stp big"><button data-a="qty" data-n="' + esc(n) + '" data-d="1" aria-label="עוד">+</button><output>' + q + '</output><button data-a="qty" data-n="' + esc(n) + '" data-d="-1"' + (q ? '' : ' disabled') + ' aria-label="פחות">−</button></div></div>' + swap;
     }).join('');
     var c = s.key ? custBy(s.key) : null;
     var who;
@@ -800,7 +813,7 @@
     return shHead(s.isNew ? 'הזמנה חדשה' : 'עריכת הזמנה') + '<div class="sb">' +
       '<div class="f"><span class="lb">לקוח</span>' + who + '</div>' +
       (s.picked ? '<div class="f"><label for="ophone">טלפון</label><input class="in" id="ophone" data-f="phone" type="tel" inputmode="tel" value="' + esc(s.phone) + '" dir="ltr" style="text-align:right"></div>' : '') +
-      '<div class="f"><span class="lb">לחמים</span><div class="bl">' + breads + '</div>' + (over.length ? '<p class="warnt">שים לב: יותר ממה שיש במלאי (' + esc(over.join(', ')) + '). אפשר לשמור בכל זאת.</p>' : '') + '</div>' +
+      '<div class="f"><span class="lb">לחמים</span><div class="bl">' + breads + '</div>' + (over.length ? '<p class="warnt">אין מספיק ' + esc(over.join(', ')) + ' במלאי. אפשר לאפות עוד במקום לחם אחר, או לשמור בכל זאת מעל המלאי.</p>' : '') + '</div>' +
       (hasGift ? '<div class="f"><span class="lb">הפינוק הוא</span>' + opts('giftType', ['לחם מתנה', 'לחם חינם כפיצוי'], s.giftType) + '<p class="hint">לחם פינוק יורד מהמלאי, לא נכנס לסכום, ונרשם בלשונית "פינוקים".</p></div>' : '') +
       '<div class="f"><span class="lb">איסוף או חלוקה</span>' + opts('delivery', D.delivery || [], s.delivery) + '</div>' +
       '<div class="f"><span class="lb">פרוסה</span>' + opts('slice', ['לפרוס', 'לא לפרוס'], s.slice) + '</div>' +
@@ -863,7 +876,7 @@
   function shSettings() {
     var v = S.v, sp = D.menu.filter(function (m) { return m.type === 'ספיישל'; });
     var inp = function (k, type, hint) {
-      var id = 'st' + Math.abs(hash(k)), val = v[k] || '';
+      var id = 'st' + Math.abs(hash(k)), val = v[k] || (k === 'מורידים מהם כשחסר' ? 'זרעים, כוסמין, ספיישל' : '');
       var field = type === 'date' ? '<input class="in" type="date" id="' + id + '" data-s="' + esc(k) + '" value="' + esc(val.slice(0, 10)) + '">' :
         type === 'dt' ? '<input class="in" type="datetime-local" id="' + id + '" data-s="' + esc(k) + '" value="' + esc(val.replace(' ', 'T').slice(0, 16)) + '">' :
         type === 'area' ? '<textarea class="in" id="' + id + '" data-s="' + esc(k) + '" rows="3">' + esc(val) + '</textarea>' :
@@ -882,7 +895,8 @@
       '<div class="f"><span class="lb">מצב הדף</span>' + opts('mode', ['אוטומטי', 'פתוח', 'סגור'], v['מצב'] || 'אוטומטי') + '<p class="hint">אוטומטי = נפתח ונסגר לפי השעות שלמטה.</p></div>' +
       SET_FIELDS.map(function (f) { return inp(f[0], f[1], f[2]); }).join('') +
       '<div class="f"><span class="lb">ספיישל השבוע</span>' + opts('special', ['בלי ספיישל'].concat(sp.map(function (m) { return m.name; })), v['ספיישל השבוע'] || 'בלי ספיישל') + '</div>' +
-      '<details class="more"><summary>לחמים: מחיר, עלות ותפריט</summary><div>' + menuRows + '<p class="hint">עלות = חומרי גלם ושקית לכיכר, בלי מע״מ. את הכמות לאפייה משנים במסך השבוע.</p></div></details>' +
+      '<details class="more"><summary>לחמים: מחיר, עלות ותפריט</summary><div>' + menuRows + '<p class="hint">עלות = חומרי גלם ושקית לכיכר, בלי מע״מ. את הכמות לאפייה משנים במסך השבוע.</p>' +
+        inp('מורידים מהם כשחסר', 'text', 'כשלחם נגמר ומוסיפים אותו להזמנה, אופים עוד אחד במקום אחד מאלה (ממה שנשאר הכי הרבה). "ספיישל" = הספיישל של השבוע.') + '</div></details>' +
       '<details class="more"><summary>הודעות כשהדף סגור</summary><div>' + inp('הודעה לפני פתיחה', 'area', 'השורה הראשונה היא הכותרת. אפשר לכתוב {פתיחה} או {אפייה}.') + inp('הודעה אחרי סגירה', 'area') + inp('הודעה כשהכול נמכר', 'area') + '</div></details>' +
       '<details class="more"><summary>תשלום וקשר</summary><div>' + inp('קישור ביט', 'ltr') + inp('מספר ביט', 'ltr') + inp('קישור פייבוקס', 'ltr') + inp('וואטסאפ', 'ltr') + '</div></details>' +
       '<details class="more"><summary>מע״מ, עמלות ומעקב חובות</summary><div>' + inp('מע״מ %', 'num') + inp('עמלת ביט %', 'num') + inp('עמלת פייבוקס %', 'num', 'חשבון פרטי: 0.') + inp('מעקב תשלומים מתאריך', 'date', 'הזמנות לפני התאריך הזה לא נספרות כחוב.') + '</div></details>' +
@@ -1080,6 +1094,18 @@
     orderFor: function (el) { var c = custBy(el.getAttribute('data-k')); openSheet(orderForm(null, c || {key: el.getAttribute('data-k'), 'שם': custName(el.getAttribute('data-k'))})); },
     editOrder: function (el) { var o = D.orders.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0]; if (o) openSheet(orderForm(o)); },
     qty: function (el) { var n = el.getAttribute('data-n'); S.items[n] = Math.max(0, (S.items[n] || 0) + Number(el.getAttribute('data-d'))); if (!S.items[n]) delete S.items[n]; renderSheet(); },
+    donor: function (el) { (S.donor = S.donor || {})[el.getAttribute('data-n')] = el.getAttribute('data-y'); renderSheet(); },
+    swapStock: function (el) {
+      var n = el.getAttribute('data-n'), y = el.getAttribute('data-y'), a = menuBy(n), b = menuBy(y);
+      if (!a || !b || b.stock <= 0) return;
+      var move = function (d) {
+        a.stock += d; b.stock -= d;
+        send({act: 'menu', name: n, field: 'stock', value: a.stock}); send({act: 'menu', name: y, field: 'stock', value: b.stock});
+        if (S) renderSheet(); render();
+      };
+      move(1);
+      toast('אופים עוד ' + n + ' ואחד פחות ' + y, function () { move(-1); });
+    },
     giftq: function (el) { var n = el.getAttribute('data-n'), g = (S.gift[n] || 0) + 1; S.gift[n] = g > (S.items[n] || 0) ? 0 : g; renderSheet(); },
     none: function () {},
     opt: function (el) {

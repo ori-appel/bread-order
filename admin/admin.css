@@ -229,3 +229,5 @@ details.more>div{padding:0 14px 14px;display:grid;gap:14px}
 .lock img{height:72px;margin:0 auto;mix-blend-mode:multiply}
 .loading{padding:60px 16px;text-align:center;color:var(--mut)}
 .note{font-size:13.5px;color:var(--mut);padding:10px 16px 14px;border-top:1px solid var(--ln);margin:0}
+
+.bl>div.swap{flex-wrap:wrap;gap:6px 12px;padding:0 12px 10px;border-top:0}
