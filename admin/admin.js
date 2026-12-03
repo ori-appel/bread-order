@@ -117,7 +117,8 @@
   // ---------- server ----------
   function call(body) {
     if (DEMO) { // nothing leaves the phone: the changes were already made on the screen
-      var res = body.act === 'load' ? (D ? JSON.parse(JSON.stringify(D)) : JSON.parse(JSON.stringify(window.BREAD_DEMO))) : {ok: true, pid: body.pid, id: body.order && body.order.id};
+      var res = body.act === 'load' ? (D ? JSON.parse(JSON.stringify(D)) : JSON.parse(JSON.stringify(window.BREAD_DEMO))) :
+        body.act === 'day' ? {ok: true, day: body.bake, orders: ((window.BREAD_DEMO.days || {})[body.bake]) || []} : {ok: true, pid: body.pid, id: body.order && body.order.id};
       res.now = Date.now();
       return new Promise(function (ok) { setTimeout(function () { ok(res); }, 250); });
     }
@@ -173,7 +174,39 @@
       Q.length || sending ? 'שומר…' : force === 'busy' ? 'מרענן…' : DEMO ? 'לא נשמר' : 'מעודכן';
   }
 
+  // ---------- screen updates: only what changed, so nothing blinks or jumps ----------
+  function patch(el, html) {
+    var t = document.createElement('div');
+    t.innerHTML = html;
+    patchKids(el, t);
+  }
+  function patchKids(a, b) {
+    var bn = Array.prototype.slice.call(b.childNodes);
+    for (var i = 0; i < bn.length; i++) {
+      var x = a.childNodes[i], y = bn[i];
+      if (!x) { a.appendChild(y); continue; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName || (x.nodeType === 1 && x.getAttribute('data-key') !== y.getAttribute('data-key'))) { a.replaceChild(y, x); continue; }
+      if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
+      for (var j = x.attributes.length - 1; j >= 0; j--) {
+        var n = x.attributes[j].name;
+        if (!y.hasAttribute(n) && !(x.nodeName === 'DETAILS' && n === 'open')) x.removeAttribute(n);
+      }
+      for (j = 0; j < y.attributes.length; j++) { var at = y.attributes[j]; if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value); }
+      if (x.nodeName === 'INPUT' || x.nodeName === 'TEXTAREA' || x.nodeName === 'SELECT') {
+        var nv = x.nodeName === 'TEXTAREA' ? y.textContent : y.getAttribute('value') || '';
+        if (x.nodeName === 'SELECT') { patchKids(x, y); nv = y.value; }
+        if (document.activeElement !== x && x.value !== nv) x.value = nv;
+        continue;
+      }
+      patchKids(x, y);
+    }
+    while (a.childNodes.length > bn.length) a.removeChild(a.lastChild);
+  }
+
   // ---------- derived numbers ----------
+  var ASIDE = 'בצד';
+  function sales() { return D.orders.filter(function (o) { return o.src !== ASIDE; }); }
+  function asideOrder() { return D.orders.filter(function (o) { return o.src === ASIDE; })[0] || null; }
   function set(k) { return (D.settings && D.settings[k]) || ''; }
   function pct(k, def) { var v = parseFloat(String(set(k)).replace(/[^\d.]/g, '')); return isNaN(v) ? def : v; }
   function priceOf(name) { var m = menuBy(name); return m ? m.price : 0; }
@@ -187,19 +220,28 @@
     D.orders.forEach(function (x) { Object.keys(x.items).forEach(function (b) { o[b] = (o[b] || 0) + x.items[b]; }); });
     return o;
   }
-  function orderTotal(items) { var t = 0; Object.keys(items).forEach(function (b) { t += items[b] * priceOf(b); }); return t; }
+  function orderTotal(items, gift) { var t = 0; Object.keys(items).forEach(function (b) { t += (items[b] - Math.min(items[b], (gift && gift[b]) || 0)) * priceOf(b); }); return t; }
   function units(items) { var u = 0; Object.keys(items || {}).forEach(function (b) { u += items[b]; }); return u; }
   function keyOf(o) { return o.key || (phone9(o.phone) || ('שם:' + norm(o.name))); }
   function custBy(key) { for (var i = 0; i < D.customers.length; i++) if (D.customers[i].key === key) return D.customers[i]; return null; }
   function custName(key, fallback) { var c = custBy(key); return (c && c['שם']) || fallback || String(key).replace(/^שם:/, ''); }
-  function paidBy(key, bakeOnly) {
+  function paidBy(key, day) { // day: only what was recorded for that bake
     var s = 0;
-    D.payments.forEach(function (p) { if (p.key === key && (!bakeOnly || p.bake === D.bake)) s += p.amount; });
+    D.payments.forEach(function (p) { if (p.key === key && (!day || p.bake === day)) s += p.amount; });
     return s;
   }
-  function weekTotal(key) { var s = 0; D.orders.forEach(function (o) { if (keyOf(o) === key) s += o.total; }); return s; }
+  function weekTotal(key) { var s = 0; sales().forEach(function (o) { if (keyOf(o) === key) s += o.total; }); return s; }
   // positive = owes, negative = credit
-  function balance(key) { return r2((D.charged[key] || 0) + weekTotal(key) - paidBy(key)); }
+  var DISCOUNT = 'הנחה כפיצוי';
+  function discounts(key, day) {
+    var s = 0, from = D.track || set('מעקב תשלומים מתאריך') || D.bake;
+    (D.gifts || []).forEach(function (g) {
+      if (g.key !== key || g.type !== DISCOUNT || !g.bake || g.bake < from || (day && g.bake !== day)) return;
+      s += Number(g.value) || 0;
+    });
+    return s;
+  }
+  function balance(key) { return r2((D.charged[key] || 0) + weekTotal(key) - paidBy(key) - discounts(key)); }
   function pageStatus() {
     var mode = set('מצב') || 'אוטומטי', op = pdate(set('פתיחה')), cl = pdate(set('סגירה')), now = new Date();
     var open = mode === 'פתוח' ? true : mode === 'סגור' ? false : !!op && now >= op && (!cl || now < cl);
@@ -236,9 +278,8 @@
     Array.prototype.forEach.call(document.querySelectorAll('#nav [data-t]'), function (b) { b.setAttribute('aria-current', b.getAttribute('data-t') === TAB ? 'page' : 'false'); });
     document.getElementById('fab').classList.toggle('hide', TAB === 'stats');
     var v = document.getElementById('view');
-    var keep = document.activeElement && document.activeElement.id === 'q' ? {v: document.activeElement.value, s: document.activeElement.selectionStart} : null;
-    v.innerHTML = ({week: vWeek, pay: vPay, bake: vBake, people: vPeople, stats: vStats})[TAB]();
-    if (keep) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
+    if (v.getAttribute('data-tab') !== TAB) { v.innerHTML = ''; v.setAttribute('data-tab', TAB); }
+    patch(v, ({week: vWeek, pay: vPay, bake: vBake, people: vPeople, stats: vStats})[TAB]());
     if (S) renderSheet();
     syncState();
   }
@@ -261,13 +302,18 @@
       '<div class="btns">' + (st.mode !== 'פתוח' ? '<button class="b s" data-a="mode" data-v="פתוח">פתח עכשיו</button>' : '') +
       (st.mode !== 'סגור' ? '<button class="b s" data-a="mode" data-v="סגור">סגור עכשיו</button>' : '') +
       (st.mode !== 'אוטומטי' ? '<button class="b s" data-a="mode" data-v="אוטומטי">חזרה לשעות</button>' : '') +
-      '<button class="b s" data-a="nextWeek">קדם שבוע</button></div></div></div>';
+      '</div></div>' + nextLine() + '</div>';
     var stockCard = '<div class="card"><div class="ch"><h2>לחמים</h2><span class="mut sm">' + tOrd + ' מתוך ' + tStock + ' הוזמנו</span></div>' +
       '<div class="br h"><div>לחם</div><div class="c" style="font-size:12.5px">הוזמנו</div><div class="c" style="font-size:12.5px">נשארו</div><div style="text-align:center">כמה אופה</div></div>' +
       breads + '<div class="br tot"><div>סה״כ</div><div class="c">' + tOrd + '</div><div class="c">' + (tStock - tOrd) + '</div><div style="text-align:center" class="num">' + tStock + '</div></div>' + extraRow + '</div>';
-    return '<div class="grid two"><div class="col">' + status + stockCard + reserveCard() + moneyCard() + '</div><div class="col">' + ordersCard() + '</div></div>';
+    return '<div class="grid two"><div class="col">' + status + stockCard + asideCard() + reserveCard() + moneyCard() + '</div><div class="col">' + ordersCard() + '</div></div>';
   }
 
+  function nextLine() {
+    var n = plans().filter(function (p) { return p.bake > D.bake; })[0];
+    return '<p class="note" style="margin:10px 0 0">' + (n ? 'האפייה הבאה: ' + esc(dayLabel(n.bake)) + ', נכנסת לבד ביום שאחרי האפייה. ' : 'עוד לא תכננת את האפייה הבאה. ') +
+      '<button class="link" data-a="' + (n ? 'editPlan" data-id="' + esc(n.id) : 'newPlan') + '">' + (n ? 'עריכה' : 'לתכנן עכשיו') + '</button></p>';
+  }
   function reserveCard() {
     var regs = D.customers.filter(function (c) { return c['שמירה קבועה'] === 'שומר תמיד' || c['שמירה קבועה'] === 'שואל קודם'; });
     var has = {}; D.orders.forEach(function (o) { has[keyOf(o)] = 1; });
@@ -299,8 +345,8 @@
   }
 
   function moneyCard() {
-    var m = money(D.orders);
-    return '<div class="card"><div class="ch"><h2>כסף ליום האפייה</h2><span class="mut sm">' + D.orders.length + ' הזמנות</span></div>' +
+    var m = money(sales());
+    return '<div class="card"><div class="ch"><h2>כסף ליום האפייה</h2><span class="mut sm">' + sales().length + ' הזמנות</span></div>' +
       '<div class="ledger"><div><span>נכנס (כולל מע״מ)</span><b class="num">' + nis(m.rev) + '</b></div>' +
       '<div class="mut"><span>מע״מ ' + m.vatPct + '%</span><span class="num">−' + nis(m.vat) + '</span></div>' +
       '<div class="mut"><span>עמלות ביט ופייבוקס</span><span class="num">−' + nis(m.fees) + '</span></div>' +
@@ -310,7 +356,7 @@
   }
 
   function ordersCard() {
-    var list = D.orders.slice().sort(function (a, b) { return a.time < b.time ? 1 : -1; });
+    var list = sales().sort(function (a, b) { return a.time < b.time ? 1 : -1; });
     var rows = list.map(function (o) {
       return '<button class="row tap" data-a="editOrder" data-id="' + esc(o.id) + '"><div class="grow"><b>' + esc(custName(keyOf(o), o.name)) +
         (o.src === 'אתר' ? '' : ' <span class="tag">' + esc(o.src || 'ידני') + '</span>') + '</b><small>' + esc(itemsText(o.items)) + (o.delivery ? ' · ' + esc(o.delivery) : '') + '</small></div>' +
@@ -321,41 +367,51 @@
   }
 
   // ===== תשלומים =====
+  // the payments tab shows this bake, or the one before it (kept at hand until the next switch)
+  function onPrev() { return sub.pd === 'prev' && !!D.prev; }
+  function payBake() { return onPrev() ? D.prev.day : D.bake; }
+  function payList() { return onPrev() ? D.prev.orders.filter(function (o) { return o.src !== ASIDE; }) : sales(); }
+  // what the customer owes; on the previous bake, without what he ordered for this bake
+  function dueOf(k) { return onPrev() ? r2(balance(k) - weekTotal(k)) : balance(k); }
   function payRows() {
-    var by = {};
-    D.orders.forEach(function (o) {
+    var by = {}, day = payBake();
+    payList().forEach(function (o) {
       var k = keyOf(o);
       var r = by[k] || (by[k] = {key: k, name: custName(k, o.name), orders: [], total: 0, pay: o.pay, phone: o.phone});
       r.orders.push(o); r.total += o.total;
     });
     // earlier weeks: whoever still owes, even with no order now
-    Object.keys(D.charged).forEach(function (k) {
+    if (!onPrev()) Object.keys(D.charged).forEach(function (k) {
       if (by[k] || balance(k) <= 0.004) return;
       var c = custBy(k);
       by[k] = {key: k, name: custName(k), orders: [], total: 0, pay: c && c['תשלום מועדף'], phone: c && c['טלפון'], old: true};
     });
-    return Object.keys(by).map(function (k) { var r = by[k]; r.bal = balance(k); r.prev = r2(r.bal - r.total + paidBy(k, true)); return r; });
+    return Object.keys(by).map(function (k) { var r = by[k]; r.bal = dueOf(k); r.prev = r2(r.bal - r.total + paidBy(k, day) + discounts(k, day)); return r; });
   }
   function vPay() {
-    var rows = payRows(), f = sub.pay || 'open';
-    var wkPaid = 0; D.payments.forEach(function (p) { if (p.bake === D.bake) wkPaid += p.amount; });
+    var rows = payRows(), f = sub.pay || 'open', day = payBake(), prev = onPrev();
+    var wkPaid = 0; D.payments.forEach(function (p) { if (p.bake === day) wkPaid += p.amount; });
     var due = 0, openN = 0; rows.forEach(function (r) { if (r.bal > 0.004) { due += r.bal; openN++; } });
-    var byM = {}; D.payments.forEach(function (p) { if (p.bake === D.bake) byM[p.method] = (byM[p.method] || 0) + p.amount; });
+    var byM = {}; D.payments.forEach(function (p) { if (p.bake === day) byM[p.method] = (byM[p.method] || 0) + p.amount; });
     var mtxt = Object.keys(byM).map(function (k) { return k + ' ' + nis(byM[k]); }).join(' · ');
     var shown = rows.filter(function (r) { return f === 'all' || (f === 'open' ? r.bal > 0.004 : r.bal <= 0.004); })
       .sort(function (a, b) { return (a.old ? 1 : 0) - (b.old ? 1 : 0) || a.name.localeCompare(b.name, 'he'); });
-    var html = '<div class="bar"><h1>תשלומים</h1><div class="seg" style="flex:0 1 auto">' +
+    var which = D.prev ? '<div class="seg" style="flex:0 1 auto">' + [['', dayLabel(D.bake)], ['prev', dayLabel(D.prev.day) + ' (קודמת)']].map(function (x) {
+      return '<button data-a="sub" data-s="pd" data-v="' + x[0] + '" aria-pressed="' + ((x[0] === 'prev') === prev) + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>' : '';
+    var html = '<div class="bar"><h1>תשלומים</h1>' + which + '<div class="seg" style="flex:0 1 auto">' +
       [['open', 'לא שילמו (' + openN + ')'], ['paid', 'שילמו'], ['all', 'כולם']].map(function (x) { return '<button data-a="sub" data-s="pay" data-v="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
-      '<div class="card" style="margin-bottom:16px"><div class="kpis k4"><div><span>נכנס השבוע</span><b>' + nis(wkPaid) + '</b><small>' + esc(mtxt || 'עוד לא נרשם תשלום') + '</small></div>' +
+      '<div class="card" style="margin-bottom:16px"><div class="kpis k4"><div><span>' + (prev ? 'נרשם לאפייה הזאת' : 'נכנס השבוע') + '</span><b>' + nis(wkPaid) + '</b><small>' + esc(mtxt || 'עוד לא נרשם תשלום') + '</small></div>' +
       '<div><span>עוד חייבים</span><b>' + nis(due) + '</b><small>' + openN + ' לקוחות</small></div>' +
-      '<div><span>הזמנות השבוע</span><b>' + nis(money(D.orders).rev) + '</b><small>' + D.orders.length + ' הזמנות</small></div>' +
+      '<div><span>' + (prev ? 'הזמנות באפייה הזאת' : 'הזמנות השבוע') + '</span><b>' + nis(money(payList()).rev) + '</b><small>' + payList().length + ' הזמנות</small></div>' +
       '<div><span>זכות אצל לקוחות</span><b>' + nis(-rows.reduce(function (s, r) { return s + Math.min(0, r.bal); }, 0)) + '</b><small>שילמו מראש או ביותר</small></div></div></div>' +
       '<div class="card">' + (shown.map(payRow).join('') || '<p class="empty">' + (f === 'open' ? 'כולם שילמו 🎉' : 'אין כאן אף אחד') + '</p>') + '</div>' +
+      (prev ? '<p class="hint" style="margin-top:12px">האפייה הקודמת נשארת כאן עד המעבר הבא. תשלום שתרשום כאן נרשם לאפייה של ' + esc(dm(day)) + ', וחוב שנשאר פתוח מופיע גם באפייה הנוכחית.</p>' : '') +
       '<p class="hint" style="margin-top:12px">החובות נספרים מאפיית ' + esc(dm(set('מעקב תשלומים מתאריך') || D.bake)) + '. לחיצה על אמצעי תשלום רושמת שהלקוח שילם את כל מה שהוא חייב. "סכום אחר" לתשלום חלקי או עודף.</p>';
     return html;
   }
   function payRow(r) {
-    var pays = D.payments.filter(function (p) { return p.key === r.key && p.bake === D.bake; });
+    var day = payBake();
+    var pays = D.payments.filter(function (p) { return p.key === r.key && p.bake === day; });
     var done = r.bal <= 0.004;
     var pref = ['מזומן', 'ביט', 'פייבוקס'];
     if (r.pay && pref.indexOf(r.pay) > 0) pref = [r.pay].concat(pref.filter(function (x) { return x !== r.pay; }));
@@ -363,62 +419,102 @@
     var extra = [];
     if (r.prev > 0.004 && !r.old) extra.push('<span class="tag r">חוב קודם ' + nis(r.prev) + '</span>');
     if (r.prev < -0.004) extra.push('<span class="tag g">זכות ' + nis(-r.prev) + '</span>');
+    r.orders.forEach(function (o) { if (o.gift && Object.keys(o.gift).length) extra.push('<span class="tag a">🎁 ' + esc(itemsText(o.gift)) + (o.giftType === 'לחם חינם כפיצוי' ? ' (פיצוי)' : '') + '</span>'); });
+    (D.gifts || []).forEach(function (g) {
+      if (g.key === r.key && g.type === DISCOUNT && g.bake === day) extra.push('<span class="tag a">פיצוי ' + nis(g.value) + '</span><button class="x" data-a="ungift" data-g="' + esc(g.gid || g.order) + '">ביטול</button>');
+    });
     return '<div class="pr ' + (done ? 'done' : '') + '"><div class="top2"><div class="grow"><b>' + esc(r.name) + '</b><span class="oi">' + esc(info) + '</span></div>' +
       '<div style="text-align:left"><div class="amt">' + (done ? (r.bal < -0.004 ? '<span class="tag g">זכות ' + nis(-r.bal) + '</span>' : '<span class="tag g">✓ שולם</span>') : nis(r.bal)) + '</div>' +
-      (!r.old && r.bal !== r.total && !done ? '<div class="sm mut">השבוע ' + nis(r.total) + '</div>' : '') + '</div></div>' +
+      (!r.old && r.bal !== r.total && !done ? '<div class="sm mut">' + (onPrev() ? 'באפייה הזאת ' : 'השבוע ') + nis(r.total) + '</div>' : '') + '</div></div>' +
       (extra.length ? '<div class="paid">' + extra.join('') + '</div>' : '') +
       (pays.length ? '<div class="paid">' + pays.map(function (p) { return '<span class="tag g">' + esc(p.method) + ' ' + nis(p.amount) + '</span><button class="x" data-a="unpay" data-p="' + esc(p.pid) + '">ביטול</button>'; }).join(' ') + '</div>' : '') +
       (done ? '' : '<div class="paybtns">' + pref.map(function (m) { return '<button class="b' + (m === r.pay ? ' on' : '') + '" data-a="payNow" data-k="' + esc(r.key) + '" data-m="' + m + '">' + m + '</button>'; }).join('') +
-        '<button class="b" data-a="payOther" data-k="' + esc(r.key) + '">סכום אחר</button></div>') + '</div>';
+        '<button class="b" data-a="payOther" data-k="' + esc(r.key) + '">סכום אחר</button></div>') +
+      '<div><button class="link" data-a="comp" data-k="' + esc(r.key) + '">🎁 פינוק / פיצוי</button></div></div>';
   }
 
   // ===== יום אפייה =====
-  function vBake() {
-    var f = sub.bake;
-    var head = '<div class="bar"><h1>' + esc(dayLabel(D.bake)) + '</h1><div class="seg" style="flex:0 1 auto">' +
-      [['bake', 'אפייה'], ['pack', 'אריזה']].map(function (x) { return '<button data-a="sub" data-s="bake" data-v="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
-    return head + (f === 'pack' ? vPack() : vOven());
+  var PAST = {}; // past bake days, loaded when picked
+  function pastOf(d) { return PAST[d] || (D.prev && D.prev.day === d ? D.prev.orders.filter(function (o) { return o.src !== ASIDE; }) : null); }
+  function bakeOrders() { return sub.day ? (pastOf(sub.day) || []) : sales(); }
+  function pastDays() {
+    var ds = (D.stats && D.stats.days || []).map(function (d) { return d.day; }).filter(function (d) { return d < D.bake; });
+    return ds.slice(-16).reverse();
   }
+  function vBake() {
+    var f = sub.bake, day = sub.day || D.bake;
+    var pick = '<select class="in" id="daysel" data-a="none" style="width:auto;height:40px;flex:0 1 auto">' +
+      '<option value="">' + esc(dayLabel(D.bake)) + ' (הנוכחית)</option>' +
+      pastDays().map(function (d) { return '<option value="' + d + '"' + (d === sub.day ? ' selected' : '') + '>' + esc(dayLabel(d)) + '</option>'; }).join('') + '</select>';
+    var head = '<div class="bar"><h1>' + esc(dayLabel(day)) + '</h1>' + pick + '<div class="seg" style="flex:0 1 auto">' +
+      [['bake', 'אפייה'], ['pack', 'אריזה']].map(function (x) { return '<button data-a="sub" data-s="bake" data-v="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
+    if (sub.day && !pastOf(sub.day)) return head + '<p class="loading">טוען את ' + esc(dayLabel(sub.day)) + '…</p>';
+    return head + (sub.day ? '<p class="hint" style="margin:-4px 0 12px">יום אפייה קודם, לצפייה בלבד.</p>' : '') + (f === 'pack' ? vPack() : vOven());
+  }
+  function countItems(list) { var o = {}; list.forEach(function (x) { Object.keys(x.items).forEach(function (b) { o[b] = (o[b] || 0) + x.items[b]; }); }); return o; }
   function vOven() {
-    var o = ordered(), wb = weekBreads(), sliced = {};
-    D.orders.forEach(function (x) { if (x.slice === 'לפרוס') Object.keys(x.items).forEach(function (b) { sliced[b] = (sliced[b] || 0) + x.items[b]; }); });
+    var past = !!sub.day, list = bakeOrders(), aside = past ? null : asideOrder();
+    var o = countItems(past ? list : D.orders), wb = past ? [] : weekBreads(), sliced = {};
+    list.forEach(function (x) { if (x.slice === 'לפרוס') Object.keys(x.items).forEach(function (b) { sliced[b] = (sliced[b] || 0) + x.items[b]; }); });
     var names = wb.map(function (b) { return b.name; });
     Object.keys(o).forEach(function (k) { if (names.indexOf(k) < 0) names.push(k); });
     var tOrd = 0, tStock = 0;
     var rows = names.map(function (n) {
-      var m = menuBy(n), q = o[n] || 0, stock = m ? m.stock : 0; tOrd += q; tStock += Math.max(stock, q);
-      var left = stock - q;
-      return '<div class="bake"><b>' + esc(n) + '</b><div class="big" rowspan="2">' + q + '</div><small>' +
-        (left > 0 ? 'עוד ' + left + ' לא נמכרו (מלאי ' + stock + ')' : left < 0 ? 'הוזמנו ' + (-left) + ' מעל המלאי' : 'כל המלאי נמכר') +
-        (sliced[n] ? ' · ' + sliced[n] + ' לפרוס' : '') + '</small></div>';
+      var m = menuBy(n), q = o[n] || 0, stock = m ? m.stock : 0, a = aside && aside.items[n] || 0; tOrd += q; tStock += Math.max(stock, q);
+      var left = stock - q, info = [];
+      if (!past) info.push(left > 0 ? 'עוד ' + left + ' לא נמכרו (מלאי ' + stock + ')' : left < 0 ? 'הוזמנו ' + (-left) + ' מעל המלאי' : 'כל המלאי נמכר');
+      if (a) info.push(a + ' בצד');
+      if (sliced[n]) info.push(sliced[n] + ' לפרוס');
+      return '<div class="bake"><b>' + esc(n) + '</b><div class="big">' + q + '</div><small>' + esc(info.join(' · ')) + '</small></div>';
     }).join('');
-    return '<div class="grid two"><div class="col"><div class="card"><div class="ch"><h2>כמה לאפות</h2><span class="mut sm">לפי ההזמנות</span></div>' + rows +
-      '<div class="bake" style="background:#fbf3e6"><b>סה״כ הוזמנו</b><div class="big">' + tOrd + '</div><small>' + Math.ceil(tOrd / 6) + ' סטים של 6 · עם כל המלאי ' + tStock + ' (' + Math.ceil(tStock / 6) + ' סטים)</small></div></div></div>' +
-      '<div class="col"><div class="card"><div class="ch"><h2>לפי איסוף וחלוקה</h2></div>' + groupsSummary() + '</div></div></div>';
+    return '<div class="grid two"><div class="col"><div class="card"><div class="ch"><h2>' + (past ? 'מה נאפה' : 'כמה לאפות') + '</h2><span class="mut sm">' + (past ? '' : 'הזמנות ובצד') + '</span></div>' + rows +
+      '<div class="bake" style="background:#fbf3e6"><b>סה״כ</b><div class="big">' + tOrd + '</div><small>' + Math.ceil(tOrd / 6) + ' סטים של 6' + (past ? '' : ' · עם כל המלאי ' + tStock + ' (' + Math.ceil(tStock / 6) + ' סטים)') + '</small></div></div></div>' +
+      '<div class="col"><div class="card"><div class="ch"><h2>לפי איסוף וחלוקה</h2></div>' + groupsSummary(list) + '</div></div></div>';
   }
-  function groupsSummary() {
+  function groupsSummary(list) {
     var g = {};
-    D.orders.forEach(function (o) { var k = o.delivery || 'לא צוין'; var x = g[k] || (g[k] = {n: 0, u: 0}); x.n++; x.u += units(o.items); });
+    list.forEach(function (o) { var k = o.delivery || 'לא צוין'; var x = g[k] || (g[k] = {n: 0, u: 0}); x.n++; x.u += units(o.items); });
     var ks = Object.keys(g);
     return ks.length ? ks.map(function (k) { return '<div class="row"><div class="grow"><b>' + esc(k) + '</b></div><span class="num">' + g[k].n + ' הזמנות · ' + g[k].u + ' לחמים</span></div>'; }).join('') : '<p class="empty">אין הזמנות.</p>';
   }
+  function who(o) { return custName(keyOf(o), o.name) || o.phone || 'בלי שם'; }
   function vPack() {
+    var by = sub.pack || 'name', list = bakeOrders();
+    var seg = '<div class="seg" style="margin-bottom:12px;max-width:320px">' + [['name', 'לפי שם'], ['bread', 'לפי לחם']].map(function (x) {
+      return '<button data-a="sub" data-s="pack" data-v="' + x[0] + '" aria-pressed="' + (by === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    if (by === 'bread') {
+      var B = {};
+      list.forEach(function (o) { Object.keys(o.items).forEach(function (b) { (B[b] = B[b] || []).push(o); }); });
+      var names = Object.keys(B).sort(function (x, y) { return countOf(B[y], y) - countOf(B[x], x); });
+      var html2 = names.map(function (b) {
+        var l = B[b].sort(function (x, y) { return who(x).localeCompare(who(y), 'he'); });
+        return '<div class="grp"><span>' + esc(b) + '</span><span>' + countOf(l, b) + ' לחמים · ' + l.length + ' לקוחות</span></div>' + l.map(function (o) {
+          var g = o.gift && o.gift[b];
+          return '<div class="row"><div class="grow"><b>' + esc(who(o)) + '</b><small>' + esc(o.delivery || '') + '</small></div>' +
+            (g ? '<span class="tag a">🎁 ' + g + '</span>' : '') + (o.slice === 'לפרוס' ? '<span class="tag a">לפרוס</span>' : o.slice ? '<span class="tag">לא לפרוס</span>' : '') +
+            '<b class="num" style="font-size:18px;min-width:28px;text-align:center">' + o.items[b] + '</b></div>';
+        }).join('');
+      }).join('');
+      return seg + '<div class="card"><div class="pklist">' + (html2 || '<p class="empty">אין הזמנות לאריזה.</p>') + '</div></div>';
+    }
     var groups = {};
-    D.orders.forEach(function (o) { (groups[o.delivery || 'לא צוין'] = groups[o.delivery || 'לא צוין'] || []).push(o); });
+    list.forEach(function (o) { (groups[o.delivery || 'לא צוין'] = groups[o.delivery || 'לא צוין'] || []).push(o); });
     var order = (D.delivery || []).concat(Object.keys(groups).filter(function (k) { return (D.delivery || []).indexOf(k) < 0; }));
     var html = order.filter(function (k) { return groups[k]; }).map(function (k) {
-      var list = groups[k].sort(function (a, b) { return custName(keyOf(a), a.name).localeCompare(custName(keyOf(b), b.name), 'he'); });
-      var u = list.reduce(function (s, o) { return s + units(o.items); }, 0);
-      return '<div class="grp"><span>' + esc(k) + '</span><span>' + list.length + ' שקיות · ' + u + ' לחמים</span></div>' + list.map(function (o) {
+      var l = groups[k].sort(function (a, b) { return who(a).localeCompare(who(b), 'he'); });
+      var u = l.reduce(function (s, o) { return s + units(o.items); }, 0);
+      return '<div class="grp"><span>' + esc(k) + '</span><span>' + l.length + ' שקיות · ' + u + ' לחמים</span></div>' + l.map(function (o) {
         var c = custBy(keyOf(o));
         var note = [o.notes, c && c['הערת מסירה']].filter(Boolean).join(' · ');
-        return '<div class="pk"><div class="nm"><b>' + esc(custName(keyOf(o), o.name)) + '</b>' + (o.slice === 'לפרוס' ? '<span class="tag a">לפרוס</span>' : o.slice ? '<span class="tag">לא לפרוס</span>' : '') +
+        var gift = o.gift && Object.keys(o.gift).length ? '<span class="tag a">🎁 ' + esc(itemsText(o.gift)) + '</span>' : '';
+        return '<div class="pk"><div class="nm"><b>' + esc(who(o)) + '</b>' + (o.slice === 'לפרוס' ? '<span class="tag a">לפרוס</span>' : o.slice ? '<span class="tag">לא לפרוס</span>' : '') + gift +
           (c && c['יישוב / כתובת'] ? '<span class="sm mut">' + esc(c['יישוב / כתובת']) + '</span>' : '') + '</div>' +
           '<div class="it">' + esc(itemsText(o.items)) + '</div>' + (note ? '<div class="nt">' + esc(note) + '</div>' : '') + '</div>';
       }).join('');
     }).join('');
-    return '<div class="card"><div class="pklist">' + (html || '<p class="empty">אין הזמנות לאריזה.</p>') + '</div></div>';
+    return seg + '<div class="card"><div class="pklist">' + (html || '<p class="empty">אין הזמנות לאריזה.</p>') + '</div></div>';
   }
+  function countOf(list, b) { return list.reduce(function (s, o) { return s + (o.items[b] || 0); }, 0); }
 
   // ===== לקוחות =====
   function vPeople() {
@@ -458,8 +554,8 @@
   // bake days: the saved history, with the current one from the live orders
   function bakeDays() {
     var days = (D.stats && D.stats.days || []).filter(function (d) { return d.day < D.bake; });
-    var cur = {day: D.bake, total: 0, units: 0, orders: D.orders.length, items: {}, cur: true};
-    D.orders.forEach(function (o) { cur.total += o.total; Object.keys(o.items).forEach(function (b) { cur.units += o.items[b]; cur.items[b] = (cur.items[b] || 0) + o.items[b]; }); });
+    var cur = {day: D.bake, total: 0, units: 0, orders: sales().length, items: {}, cur: true};
+    sales().forEach(function (o) { cur.total += o.total; Object.keys(o.items).forEach(function (b) { cur.units += o.items[b]; cur.items[b] = (cur.items[b] || 0) + o.items[b]; }); });
     return days.concat([cur]);
   }
   function delta(a, b) {
@@ -496,7 +592,6 @@
   function sellout() {
     var op = pdate(set('פתיחה')), wb = weekBreads(), left = {}, out = [];
     wb.forEach(function (b) { left[b.name] = b.stock; });
-    D.orders.filter(function (o) { return o.src === 'אתר'; }).length;
     var manual = D.orders.filter(function (o) { return o.src !== 'אתר'; }), site = D.orders.filter(function (o) { return o.src === 'אתר'; }).sort(function (a, b) { return a.time < b.time ? -1 : 1; });
     manual.forEach(function (o) { Object.keys(o.items).forEach(function (b) { if (left[b] !== undefined) left[b] -= o.items[b]; }); });
     var mu = manual.reduce(function (s, o) { return s + units(o.items); }, 0);
@@ -518,6 +613,7 @@
     var list = (D.drafts || []).filter(function (d) { return !phone9(d.phone) || !has[phone9(d.phone)]; });
     var rows = list.map(function (d) {
       return '<div class="row"><div class="grow"><b>' + esc(d.name || 'בלי שם') + '</b><small>' + esc(d.cart) + ' · ' + esc(d.why) + '</small></div>' +
+        (waLink(d.phone) ? '<a class="b s" href="' + waLink(d.phone) + '" target="_blank" rel="noopener" aria-label="וואטסאפ">' + I.wa + '</a>' : '') +
         (telLink(d.phone) ? '<a class="b s" href="' + telLink(d.phone) + '" aria-label="חיוג">' + I.phone + '</a>' : '') + '</div>';
     }).join('');
     return '<div class="card"><div class="ch"><h2>התחילו להזמין ולא סיימו</h2><span class="mut sm">השבוע</span></div>' + (rows || '<p class="empty">אין כאלה השבוע.</p>') + '</div>';
@@ -605,13 +701,13 @@
   function renderSheet() {
     var el = document.getElementById('sheet');
     if (!S) { el.innerHTML = ''; return; }
-    var scroll = el.querySelector('.sb') ? el.querySelector('.sb').scrollTop : 0;
-    var f = document.activeElement, fid = f && f.id && el.contains(f) ? f.id : '', fs = fid && f.selectionStart;
-    var body = ({order: shOrder, cust: shCust, settings: shSettings, amount: shAmount, gift: shGift})[S.type]();
-    el.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
-    var sb = el.querySelector('.sb'); if (sb) sb.scrollTop = S.top ? 0 : scroll;
-    S.top = false;
-    if (fid) { var n = document.getElementById(fid); if (n) { n.focus(); try { if (fs != null) n.setSelectionRange(fs, fs); } catch (e) {} } }
+    var body = ({order: shOrder, cust: shCust, settings: shSettings, plan: shPlan, amount: shAmount, gift: shGift, comp: shComp, give: shGive})[S.type]();
+    var sheet = el.querySelector('.sheet');
+    // the sheet slides up once; after that only its inside is updated
+    if (!sheet || sheet.getAttribute('data-type') !== S.type) {
+      el.innerHTML = '<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" data-type="' + S.type + '">' + body + '</div></div>';
+    } else patch(sheet, body);
+    if (S.top) { var sb = el.querySelector('.sb'); if (sb) sb.scrollTop = 0; S.top = false; }
   }
   function shHead(t, extra) { return '<div class="sh"><h2>' + t + '</h2>' + (extra || '') + '<button class="ib" data-a="close" aria-label="סגירה">' + I.x + '</button></div>'; }
   function opts(name, list, val) { return '<div class="opts">' + list.map(function (x) { return '<button class="b' + (x === val ? ' on' : '') + '" data-a="opt" data-f="' + name + '" data-v="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>'; }
@@ -621,7 +717,8 @@
     return {type: 'order', id: o ? o.id : '', isNew: !o, key: o ? keyOf(o) : c ? c.key : '', name: o ? custName(keyOf(o), o.name) : c ? c['שם'] : '', phone: o ? o.phone : c ? (c['טלפון'] || '') : '',
       items: o ? JSON.parse(JSON.stringify(o.items)) : {}, delivery: o ? o.delivery : (c && (c.last && c.last.delivery || c['איסוף או חלוקה'])) || '',
       slice: o ? o.slice : (c && (c.last && c.last.slice || c['פרוסה'])) || 'לפרוס', pay: o ? o.pay : (c && validPay(c['תשלום מועדף'])) || '',
-      notes: o ? o.notes : '', total: o && Math.abs(o.total - orderTotal(o.items)) > 0.004 ? String(o.total) : '', q: '', picked: !!(o || c), sure: false};
+      notes: o ? o.notes : '', total: o && Math.abs(o.total - orderTotal(o.items, o.gift)) > 0.004 ? String(o.total) : '', q: '', picked: !!(o || c), sure: false,
+      gift: o && o.gift ? JSON.parse(JSON.stringify(o.gift)) : {}, giftType: o && o.giftType || 'לחם מתנה'};
   }
   function validPay(p) { return ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'].indexOf(p) >= 0 ? p : ''; }
   function shOrder() {
@@ -633,7 +730,9 @@
     var breads = names.map(function (n) {
       var m = menuBy(n), q = s.items[n] || 0, left = (m ? m.stock : 0) - (o[n] || 0) + (mine[n] || 0) - q;
       if (q && left < 0) over.push(n);
-      return '<div><div class="grow"><b>' + esc(n) + '</b><small>' + (m ? nis(m.price) + ' · ' : '') + (left >= 0 ? 'נשארו ' + left : 'מעל המלאי ב־' + (-left)) + '</small></div>' +
+      var g = Math.min(s.gift[n] || 0, q);
+      return '<div><div class="grow"><b>' + esc(n) + '</b><small>' + (m ? nis(m.price) + ' · ' : '') + (left >= 0 ? 'נשארו ' + left : 'מעל המלאי ב־' + (-left)) + '</small>' +
+        (q ? '<button class="link" data-a="giftq" data-n="' + esc(n) + '" style="font-size:13px">' + (g ? '🎁 ' + g + ' פינוק' + (g < q ? ' · עוד' : ' · ביטול') : '🎁 לסמן כפינוק') + '</button>' : '') + '</div>' +
         '<div class="stp big"><button data-a="qty" data-n="' + esc(n) + '" data-d="1" aria-label="עוד">+</button><output>' + q + '</output><button data-a="qty" data-n="' + esc(n) + '" data-d="-1"' + (q ? '' : ' disabled') + ' aria-label="פחות">−</button></div></div>';
     }).join('');
     var c = s.key ? custBy(s.key) : null;
@@ -655,11 +754,13 @@
       }
       who = '<input class="in" id="oq" placeholder="שם או טלפון" value="' + esc(s.q) + '" autocomplete="off">' + sug;
     }
-    var auto = orderTotal(s.items);
+    var auto = orderTotal(s.items, s.gift);
+    var hasGift = Object.keys(s.gift).some(function (k) { return Math.min(s.gift[k], s.items[k] || 0) > 0; });
     return shHead(s.isNew ? 'הזמנה חדשה' : 'עריכת הזמנה') + '<div class="sb">' +
       '<div class="f"><span class="lb">לקוח</span>' + who + '</div>' +
       (s.picked ? '<div class="f"><label for="ophone">טלפון</label><input class="in" id="ophone" data-f="phone" type="tel" inputmode="tel" value="' + esc(s.phone) + '" dir="ltr" style="text-align:right"></div>' : '') +
       '<div class="f"><span class="lb">לחמים</span><div class="bl">' + breads + '</div>' + (over.length ? '<p class="warnt">שים לב: יותר ממה שיש במלאי (' + esc(over.join(', ')) + '). אפשר לשמור בכל זאת.</p>' : '') + '</div>' +
+      (hasGift ? '<div class="f"><span class="lb">הפינוק הוא</span>' + opts('giftType', ['לחם מתנה', 'לחם חינם כפיצוי'], s.giftType) + '<p class="hint">לחם פינוק יורד מהמלאי, לא נכנס לסכום, ונרשם בלשונית "פינוקים".</p></div>' : '') +
       '<div class="f"><span class="lb">איסוף או חלוקה</span>' + opts('delivery', D.delivery || [], s.delivery) + '</div>' +
       '<div class="f"><span class="lb">פרוסה</span>' + opts('slice', ['לפרוס', 'לא לפרוס'], s.slice) + '</div>' +
       '<div class="f"><span class="lb">תשלום</span>' + opts('pay', ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'], s.pay) + '</div>' +
@@ -734,10 +835,9 @@
         (m.type !== 'ספיישל' ? '<button class="b s' + (mm.inMenu ? ' on' : '') + '" data-a="mtog" data-f="inMenu" data-n="' + esc(m.name) + '">' + (mm.inMenu ? 'בתפריט' : 'לא בתפריט') + '</button>' : '') +
         '<button class="b s' + (mm.popular ? ' on' : '') + '" data-a="mtog" data-f="popular" data-n="' + esc(m.name) + '">פופולרי</button></div></div>';
     }).join('');
-    return shHead('הגדרות') + '<div class="sb">' +
+    return shHead('הגדרות') + '<div class="sb">' + plansBox() +
       '<div class="f"><span class="lb">מצב הדף</span>' + opts('mode', ['אוטומטי', 'פתוח', 'סגור'], v['מצב'] || 'אוטומטי') + '<p class="hint">אוטומטי = נפתח ונסגר לפי השעות שלמטה.</p></div>' +
       SET_FIELDS.map(function (f) { return inp(f[0], f[1], f[2]); }).join('') +
-      '<button class="b" data-a="shiftWeek">+7 ימים לאפייה, לפתיחה ולסגירה</button>' +
       '<div class="f"><span class="lb">ספיישל השבוע</span>' + opts('special', ['בלי ספיישל'].concat(sp.map(function (m) { return m.name; })), v['ספיישל השבוע'] || 'בלי ספיישל') + '</div>' +
       '<details class="more"><summary>לחמים: מחיר, עלות ותפריט</summary><div>' + menuRows + '<p class="hint">עלות = חומרי גלם ושקית לכיכר, בלי מע״מ. את הכמות לאפייה משנים במסך השבוע.</p></div></details>' +
       '<details class="more"><summary>הודעות כשהדף סגור</summary><div>' + inp('הודעה לפני פתיחה', 'area', 'השורה הראשונה היא הכותרת. אפשר לכתוב {פתיחה} או {אפייה}.') + inp('הודעה אחרי סגירה', 'area') + inp('הודעה כשהכול נמכר', 'area') + '</div></details>' +
@@ -745,6 +845,71 @@
       '<details class="more"><summary>מע״מ, עמלות ומעקב חובות</summary><div>' + inp('מע״מ %', 'num') + inp('עמלת ביט %', 'num') + inp('עמלת פייבוקס %', 'num', 'חשבון פרטי: 0.') + inp('מעקב תשלומים מתאריך', 'date', 'הזמנות לפני התאריך הזה לא נספרות כחוב.') + '</div></details>' +
       '<p class="hint">לצאת מהאפליקציה במכשיר הזה: <button class="link" data-a="logout">התנתקות</button></p>' +
       '</div><div class="sf"><button class="b p" data-a="saveSettings"' + (S.dirty ? '' : ' disabled') + '>' + (S.dirty ? 'שמירה' : 'אין שינויים') + '</button></div>';
+  }
+  // --- bakes planned ahead ---
+  function plans() { return (D.plans || []).slice().sort(function (a, b) { return a.bake < b.bake ? -1 : 1; }); }
+  function plansBox() {
+    var list = plans(), next = list.filter(function (p) { return p.bake > D.bake; })[0];
+    var rows = list.map(function (p) {
+      var st = units(p.stock), as = units(p.aside);
+      return '<div class="row"><div class="grow"><b>' + esc(dayLabel(p.bake)) + '</b><small>' +
+        esc((pdate(p.opens) ? 'נפתח ' + when(pdate(p.opens)).replace(/^ביום /, '') : 'בלי שעת פתיחה') + ' · ' + st + ' לחמים' + (p.special ? ' · ' + p.special : '') + (as ? ' · ' + as + ' בצד' : '')) + '</small></div>' +
+        '<button class="b s" data-a="editPlan" data-id="' + esc(p.id) + '">עריכה</button></div>';
+    }).join('');
+    var adv = next ? (S.advSure
+      ? '<div class="paybtns"><button class="b p" data-a="advance">כן, לעבור עכשיו ל' + esc(dayLabel(next.bake)) + '</button><button class="b" data-a="advNo">לא</button></div><p class="hint">האפייה של ' + esc(dm(D.bake)) + ' עוברת ל"קודמת": ההזמנות והתשלומים שלה נשארים בתשלומים וביום אפייה.</p>'
+      : '<button class="link" data-a="advance">לעבור עכשיו ל' + esc(dayLabel(next.bake)) + '</button>') : '';
+    return '<div class="f"><span class="lb">אפיות הבאות</span>' + (rows ? '<div>' + rows + '</div>' : '<p class="hint" style="margin:0">עוד לא תכננת אפייה הבאה.</p>') +
+      '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="b s" data-a="newPlan">+ לתכנן אפייה</button>' + adv + '</div>' +
+      '<p class="hint">ביום שאחרי האפייה הנוכחית, מחצות, האפייה הקרובה נכנסת לבד: תאריכים, ספיישל, מלאי ולחמים בצד. השעות והמלאי של השבוע הנוכחי משתנים כאן למטה ובמסך השבוע.</p></div>';
+  }
+  function planForm(p) {
+    var last = plans().slice(-1)[0], a = asideOrder();
+    if (p) return {type: 'plan', p: JSON.parse(JSON.stringify(p)), isNew: false, back: S};
+    var base = last || {bake: D.bake, opens: set('פתיחה'), closes: set('סגירה'), special: set('ספיישל השבוע'), stock: {}, aside: a ? a.items : {}};
+    var stock = {};
+    if (last) stock = JSON.parse(JSON.stringify(last.stock));
+    else weekBreads().forEach(function (m) { stock[m.name] = m.stock; });
+    return {type: 'plan', isNew: true, back: S, p: {id: nid('n'), bake: addDays(base.bake, 7), opens: base.opens ? addDays(base.opens, 7) : '', closes: base.closes ? addDays(base.closes, 7) : '',
+      special: base.special || '', stock: stock, aside: JSON.parse(JSON.stringify(base.aside || {}))}};
+  }
+  function planBreads(p) {
+    return D.menu.filter(function (m) { return m.type === 'ספיישל' ? m.name === p.special : m.inMenu || p.stock[m.name]; });
+  }
+  function shPlan() {
+    var p = S.p, sp = D.menu.filter(function (m) { return m.type === 'ספיישל'; });
+    var clash = p.bake <= D.bake ? 'התאריך צריך להיות אחרי האפייה הנוכחית (' + dm(D.bake) + ').' :
+      plans().some(function (x) { return x.bake === p.bake && x.id !== p.id; }) ? 'כבר יש אפייה מתוכננת בתאריך הזה.' : '';
+    var rows = planBreads(p).map(function (m) {
+      var q = p.stock[m.name] || 0, a = p.aside[m.name] || 0;
+      return '<div class="br" style="grid-template-columns:minmax(0,1fr) auto auto"><div class="n">' + esc(m.name) + '</div>' +
+        '<div class="stp"><button data-a="pq" data-f="stock" data-n="' + esc(m.name) + '" data-d="1" aria-label="עוד אחד">+</button><output>' + q + '</output>' +
+        '<button data-a="pq" data-f="stock" data-n="' + esc(m.name) + '" data-d="-1"' + (q ? '' : ' disabled') + ' aria-label="אחד פחות">−</button></div>' +
+        '<div class="stp"><button data-a="pq" data-f="aside" data-n="' + esc(m.name) + '" data-d="1" aria-label="עוד אחד בצד">+</button><output>' + a + '</output>' +
+        '<button data-a="pq" data-f="aside" data-n="' + esc(m.name) + '" data-d="-1"' + (a ? '' : ' disabled') + ' aria-label="אחד פחות בצד">−</button></div></div>';
+    }).join('');
+    return shHead(S.isNew ? 'אפייה הבאה' : 'אפייה מתוכננת') + '<div class="sb">' +
+      '<div class="f"><label for="pbake">תאריך אפייה</label><input class="in" type="date" id="pbake" data-p="bake" value="' + esc(p.bake) + '">' + (clash ? '<p class="hint" style="color:var(--bad,#a33)">' + esc(clash) + '</p>' : '') + '</div>' +
+      '<div class="f"><label for="popen">הדף נפתח</label><input class="in" type="datetime-local" id="popen" data-p="opens" value="' + esc(String(p.opens).replace(' ', 'T').slice(0, 16)) + '"></div>' +
+      '<div class="f"><label for="pclose">הדף נסגר</label><input class="in" type="datetime-local" id="pclose" data-p="closes" value="' + esc(String(p.closes).replace(' ', 'T').slice(0, 16)) + '"></div>' +
+      '<div class="f"><span class="lb">ספיישל</span>' + opts('pspecial', ['בלי ספיישל'].concat(sp.map(function (m) { return m.name; })), p.special || 'בלי ספיישל') + '</div>' +
+      '<div class="f"><div class="br" style="grid-template-columns:minmax(0,1fr) auto auto;border:0;padding-bottom:0"><span class="lb">לחם</span><span class="lb" style="width:116px;text-align:center">כמה לאפות</span><span class="lb" style="width:116px;text-align:center">מזה בצד</span></div>' + rows +
+      '<p class="hint">בצד = לחמים שאתה שומר מראש (למשל לקבועים). הם יורדים מהמלאי בדף, ותוכל לתת אותם ללקוח מהמסך של השבוע.</p></div>' +
+      (S.isNew ? '' : '<p class="hint">' + (S.sure ? '<button class="link" data-a="delPlan" style="color:var(--bad,#a33)">כן, למחוק את האפייה הזאת</button>' : '<button class="link" data-a="delPlan">מחיקת האפייה המתוכננת</button>') + '</p>') +
+      '</div><div class="sf"><button class="b p" data-a="savePlan"' + (clash || !p.bake ? ' disabled' : '') + '>' + (S.isNew ? 'הוספה' : 'שמירה') + '</button></div>';
+  }
+  // the nearest planned bake becomes the current one (on the server the same happens by itself after midnight)
+  function advanceLocal(p) {
+    var from = D.track || set('מעקב תשלומים מתאריך') || D.bake;
+    if (D.bake >= from) sales().forEach(function (o) { var k = keyOf(o); D.charged[k] = r2((D.charged[k] || 0) + o.total); });
+    D.prev = {day: D.bake, orders: D.orders.slice()};
+    D.bake = p.bake; D.bakeLabel = dayLabel(p.bake);
+    D.settings['תאריך אפייה'] = p.bake; D.settings['פתיחה'] = p.opens; D.settings['סגירה'] = p.closes; D.settings['ספיישל השבוע'] = p.special; D.settings['מצב'] = 'אוטומטי';
+    Object.keys(p.stock).forEach(function (b) { var m = menuBy(b); if (m) m.stock = p.stock[b]; });
+    D.orders = [];
+    if (units(p.aside)) D.orders.push({id: nid('s'), time: ymdhm(new Date()) + ':00', name: ASIDE, phone: '', delivery: '', slice: '', pay: '', notes: '', total: 0, items: JSON.parse(JSON.stringify(p.aside)), units: units(p.aside), src: ASIDE, key: '', gift: {}});
+    D.drafts = [];
+    D.plans = (D.plans || []).filter(function (x) { return x.id !== p.id; });
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
 
@@ -765,6 +930,62 @@
       '<div class="f"><label for="gval">שווי ₪</label><input class="in" id="gval" data-f="value" inputmode="decimal" value="' + esc(s.value) + '" placeholder="ריק = לפי הסוג"></div>' +
       '<div class="f"><label for="gnote">הערה</label><input class="in" id="gnote" data-f="note" value="' + esc(s.note) + '" placeholder="למשל: הלחם יצא שרוף"></div>' +
       '</div><div class="sf"><button class="b p" data-a="saveGift"' + (s.gtype ? '' : ' disabled') + '>שמירה</button></div>';
+  }
+
+  // --- gift or compensation, from the payments row ---
+  function shComp() {
+    var s = S, o = sales().filter(function (x) { return keyOf(x) === s.key; })[0];
+    var list = weekBreads().map(function (m) { return m.name; });
+    var body;
+    if (s.ctype === DISCOUNT) {
+      body = '<div class="f"><label for="camt">כמה להוריד ₪</label><input class="in" id="camt" data-f="amount" inputmode="decimal" value="' + esc(s.amount) + '" style="font-size:22px;height:56px"><p class="hint">יורד ממה שהוא חייב, ונרשם בלשונית "פינוקים".</p></div>';
+    } else {
+      body = '<div class="f"><span class="lb">איזה לחם</span>' + opts('cbread', list, s.cbread) + '<p class="hint">' +
+        (o && o.items[s.cbread] ? 'הלחם כבר בהזמנה שלו, והוא יהפוך לחינם.' : o ? 'הלחם יתווסף להזמנה שלו, בחינם.' : 'תיפתח לו הזמנה עם הלחם הזה, בחינם.') + ' יורד מהמלאי ולא נכנס להכנסה.</p></div>';
+    }
+    return shHead('פינוק / פיצוי · ' + esc(custName(s.key))) + '<div class="sb">' +
+      (s.only ? '<p class="hint">באפייה קודמת אפשר רק להוריד מהחוב. לחם בחינם נותנים מהאפייה הנוכחית.</p>' : '<div class="f"><span class="lb">מה</span>' + opts('ctype', ['לחם מתנה', 'לחם חינם כפיצוי', DISCOUNT], s.ctype) + '</div>') + body +
+      '<div class="f"><label for="cnote">הערה</label><input class="in" id="cnote" data-f="note" value="' + esc(s.note) + '" placeholder="למשל: הלחם יצא שרוף"></div>' +
+      '</div><div class="sf"><button class="b p" data-a="saveComp"' + ((s.ctype === DISCOUNT ? Number(s.amount) : s.cbread) ? '' : ' disabled') + '>שמירה</button></div>';
+  }
+  // --- give a set-aside bread to a customer ---
+  function shGive() {
+    var s = S, qq = norm(s.q), wk = {}, rows;
+    sales().forEach(function (o) { wk[keyOf(o)] = o; });
+    var list = qq ? D.customers.filter(function (x) { return x['סטטוס'] !== 'אוחד או נמחק' && (norm(x['שם']).indexOf(qq) >= 0 || norm(x['שמות נוספים']).indexOf(qq) >= 0 || (digits(qq).length >= 3 && digits(x['טלפון']).indexOf(digits(qq)) >= 0)); })
+      .sort(function (a, b) { return (wk[b.key] ? 1 : 0) - (wk[a.key] ? 1 : 0) || (+b['הזמנות'] || 0) - (+a['הזמנות'] || 0); }).slice(0, 8)
+      : Object.keys(wk).map(function (k) { return custBy(k) || {key: k, 'שם': who(wk[k])}; }).sort(function (a, b) { return String(a['שם']).localeCompare(String(b['שם']), 'he'); });
+    rows = list.map(function (c) {
+      var o = wk[c.key];
+      return '<button data-a="givePick" data-k="' + esc(c.key) + '"><span>' + esc(c['שם'] || c.key) + '</span><small class="mut">' + esc(o ? 'מזמין השבוע: ' + itemsText(o.items) : (c['טלפון'] || '')) + '</small></button>';
+    }).join('');
+    return shHead('לתת ' + esc(s.bread) + ' מהצד') + '<div class="sb">' +
+      '<input class="in" id="gq" placeholder="חיפוש לקוח" value="' + esc(s.q) + '" autocomplete="off">' +
+      '<div class="f"><span class="lb">' + (qq ? 'תוצאות' : 'מזמינים השבוע') + '</span><div class="sug">' + (rows || '<p class="empty" style="border:0">אין</p>') + '</div>' +
+      '<p class="hint">לחיצה על לקוח מעבירה אליו ' + esc(s.bread) + ' אחד מהצד. אם יש לו הזמנה השבוע, הלחם מתווסף אליה (בתשלום).</p></div></div>';
+  }
+  function asideCard() {
+    var a = asideOrder(), wb = weekBreads();
+    var tot = a ? units(a.items) : 0;
+    var rows = wb.map(function (m) {
+      var q = a && a.items[m.name] || 0;
+      return '<div class="br" style="grid-template-columns:minmax(0,1fr) auto auto"><div class="n">' + esc(m.name) + '</div>' +
+        (q ? '<button class="b s p" data-a="give" data-n="' + esc(m.name) + '">לתת ללקוח</button>' : '<span></span>') +
+        '<div class="stp"><button data-a="aside" data-n="' + esc(m.name) + '" data-d="1" aria-label="עוד אחד בצד">+</button><output>' + q + '</output>' +
+        '<button data-a="aside" data-n="' + esc(m.name) + '" data-d="-1"' + (q ? '' : ' disabled') + ' aria-label="להחזיר למכירה">−</button></div></div>';
+    }).join('');
+    return '<div class="card"><div class="ch"><h2>בצד</h2><span class="mut sm">' + (tot ? tot + ' לחמים לא מוצעים בדף' : 'לחמים שאתה שומר לעצמך') + '</span></div>' + rows +
+      '<p class="note">מה ששמים בצד יורד מהמלאי בדף. "−" מחזיר למכירה.</p></div>';
+  }
+  function logGifts(o) {
+    D.gifts = (D.gifts || []).filter(function (g) { return g.order !== 'order:' + o.id; });
+    Object.keys(o.gift || {}).forEach(function (b) {
+      D.gifts.push({day: ymd(new Date()), who: o.phone || o.name, key: keyOf(o), type: o.giftType || 'לחם מתנה', value: o.gift[b] * priceOf(b), note: o.gift[b] + ' ' + b, bake: D.bake, order: 'order:' + o.id});
+    });
+  }
+  function sendOrder(o) {
+    send({act: 'order', order: {id: o.id, name: o.name, phone: o.phone, delivery: o.delivery, slice: o.slice, pay: o.pay, notes: o.notes || '', items: o.items,
+      total: '', gift: o.gift || {}, giftType: o.giftType || '', aside: o.src === ASIDE}});
   }
 
   // ---------- actions ----------
@@ -790,10 +1011,6 @@
       debounce('stock:' + m.name, function () { send({act: 'menu', name: m.name, field: 'stock', value: m.stock}); });
     },
     mode: function (el) { setSettings({'מצב': el.getAttribute('data-v')}, 'מצב הדף: ' + el.getAttribute('data-v')); },
-    nextWeek: function () {
-      var v = {'תאריך אפייה': addDays(D.bake, 7), 'פתיחה': addDays(set('פתיחה'), 7), 'סגירה': addDays(set('סגירה'), 7), 'מצב': 'אוטומטי'};
-      setSettings(v, 'הועבר לאפייה של ' + dayLabel(v['תאריך אפייה']));
-    },
     reserve: function (el) { var c = custBy(el.getAttribute('data-k')); if (c) { reserveOne(c); render(); toast('נשמר ל' + c['שם']); } },
     reserveAll: function () {
       var has = {}; D.orders.forEach(function (o) { has[keyOf(o)] = 1; });
@@ -805,6 +1022,8 @@
     orderFor: function (el) { var c = custBy(el.getAttribute('data-k')); openSheet(orderForm(null, c || {key: el.getAttribute('data-k'), 'שם': custName(el.getAttribute('data-k'))})); },
     editOrder: function (el) { var o = D.orders.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0]; if (o) openSheet(orderForm(o)); },
     qty: function (el) { var n = el.getAttribute('data-n'); S.items[n] = Math.max(0, (S.items[n] || 0) + Number(el.getAttribute('data-d'))); if (!S.items[n]) delete S.items[n]; renderSheet(); },
+    giftq: function (el) { var n = el.getAttribute('data-n'), g = (S.gift[n] || 0) + 1; S.gift[n] = g > (S.items[n] || 0) ? 0 : g; renderSheet(); },
+    none: function () {},
     opt: function (el) {
       var f = el.getAttribute('data-f'), v = el.getAttribute('data-v');
       if (S.type === 'settings') {
@@ -813,6 +1032,12 @@
         S.v[k] = v; S.changed[k] = 1; S.dirty = true;
       } else if (S.type === 'cust') { S.edit['שמירה קבועה'] = v === 'לא' ? '' : v; S.dirty = true; }
       else if (S.type === 'gift') S.gtype = v;
+      else if (S.type === 'comp') { if (f === 'ctype') S.ctype = v; else if (f === 'cbread') S.cbread = v; }
+      else if (S.type === 'plan') {
+        var old = S.p.special; S.p.special = v === 'בלי ספיישל' ? '' : v;
+        if (old && old !== S.p.special) { delete S.p.stock[old]; delete S.p.aside[old]; }
+        if (S.p.special && S.p.stock[S.p.special] === undefined) { var mm = menuBy(S.p.special); S.p.stock[S.p.special] = mm && mm.stock || 8; }
+      }
       else S[f] = v;
       renderSheet();
     },
@@ -826,33 +1051,95 @@
     fillLast: function () { var c = custBy(S.key); if (c) S.items = standing(c); renderSheet(); },
     saveOrder: function () {
       var s = S, isNew = s.isNew, id = s.id || nid('m');
-      var total = s.total !== '' ? Number(String(s.total).replace(/[^\d.]/g, '')) || 0 : orderTotal(s.items);
+      var gift = {}; Object.keys(s.gift).forEach(function (k) { var g = Math.min(s.gift[k], s.items[k] || 0); if (g) gift[k] = g; });
+      var total = s.total !== '' ? Number(String(s.total).replace(/[^\d.]/g, '')) || 0 : orderTotal(s.items, gift);
       var key = s.key || phone9(s.phone) || ('שם:' + norm(s.name));
       var o = {id: id, time: isNew ? ymdhm(new Date()) + ':00' : null, name: s.name, phone: s.phone, delivery: s.delivery, slice: s.slice, pay: s.pay, notes: s.notes,
-        total: total, items: s.items, units: units(s.items), src: 'ידני', key: key};
+        total: total, items: s.items, units: units(s.items), src: 'ידני', key: key, gift: gift, giftType: Object.keys(gift).length ? s.giftType : ''};
       if (isNew) D.orders.push(o);
       else D.orders.forEach(function (x, i) { if (x.id === id) { o.time = x.time; o.src = x.src; D.orders[i] = o; } });
       ensureCust(key, s.name, s.phone);
-      send({act: 'order', order: {id: id, name: s.name, phone: s.phone, delivery: s.delivery, slice: s.slice, pay: s.pay, notes: s.notes, items: s.items, total: s.total === '' ? '' : total}});
+      send({act: 'order', order: {id: id, name: s.name, phone: s.phone, delivery: s.delivery, slice: s.slice, pay: s.pay, notes: s.notes, items: s.items, total: s.total === '' ? '' : total, gift: gift, giftType: s.giftType}});
+      logGifts(o);
       closeSheet(); render(); toast(isNew ? 'ההזמנה נשמרה' : 'ההזמנה עודכנה');
     },
     delOrder: function () {
       if (!S.sure) { S.sure = true; return renderSheet(); }
       var id = S.id, gone = D.orders.filter(function (x) { return x.id === id; })[0];
       D.orders = D.orders.filter(function (x) { return x.id !== id; });
+      D.gifts = (D.gifts || []).filter(function (g) { return g.order !== 'order:' + id; });
       send({act: 'removeOrder', id: id});
       closeSheet(); render(); toast('ההזמנה נמחקה (נשמרה בלשונית "הזמנות שנמחקו")');
       void gone;
     },
 
+    // set aside
+    aside: function (el) {
+      var n = el.getAttribute('data-n'), d = Number(el.getAttribute('data-d')), a = asideOrder();
+      if (!a) { a = {id: nid('s'), time: ymdhm(new Date()) + ':00', name: ASIDE, phone: '', delivery: '', slice: '', pay: '', notes: '', total: 0, items: {}, units: 0, src: ASIDE, key: '', gift: {}}; D.orders.push(a); }
+      a.items[n] = Math.max(0, (a.items[n] || 0) + d); if (!a.items[n]) delete a.items[n];
+      a.units = units(a.items);
+      render();
+      debounce('aside', syncAside);
+    },
+    give: function (el) { openSheet({type: 'give', bread: el.getAttribute('data-n'), q: ''}); },
+    givePick: function (el) {
+      var k = el.getAttribute('data-k'), b = S.bread, a = asideOrder();
+      if (!a || !a.items[b]) return closeSheet();
+      a.items[b]--; if (!a.items[b]) delete a.items[b]; a.units = units(a.items);
+      var o = sales().filter(function (x) { return keyOf(x) === k; })[0];
+      if (o) { o.items[b] = (o.items[b] || 0) + 1; o.units = units(o.items); o.total = orderTotal(o.items, o.gift); sendOrder(o); }
+      else {
+        var c = custBy(k) || {key: k, 'שם': custName(k)}, last = c.last || {};
+        o = {id: nid('m'), time: ymdhm(new Date()) + ':00', name: c['שם'], phone: c['טלפון'] || '', delivery: last.delivery || c['איסוף או חלוקה'] || '', slice: last.slice || c['פרוסה'] || '',
+          pay: validPay(c['תשלום מועדף']) || '', notes: '', items: {}, units: 1, src: 'ידני', key: k, gift: {}};
+        o.items[b] = 1; o.total = orderTotal(o.items);
+        D.orders.push(o); sendOrder(o);
+      }
+      syncAside();
+      closeSheet(); render(); toast(b + ' עבר ל' + custName(k));
+    },
+    comp: function (el) { var p = onPrev(); openSheet({type: 'comp', key: el.getAttribute('data-k'), ctype: p ? DISCOUNT : 'לחם חינם כפיצוי', cbread: '', amount: '', note: '', bake: payBake(), only: p}); },
+    saveComp: function () {
+      var s = S;
+      if (s.ctype === DISCOUNT) {
+        var v = Number(String(s.amount).replace(/[^\d.]/g, '')); if (!v) return;
+        var c = custBy(s.key), gid = nid('g');
+        D.gifts = D.gifts || [];
+        D.gifts.push({day: ymd(new Date()), who: c && c['טלפון'] || custName(s.key), key: s.key, type: DISCOUNT, value: v, note: s.note, bake: s.bake || D.bake, gid: gid});
+        send({act: 'gift', phone: c && c['טלפון'] || '', name: custName(s.key), type: DISCOUNT, value: v, note: s.note, bake: s.bake || D.bake, gid: gid});
+        closeSheet(); render(); toast('ירד ' + nis(v) + ' מהחוב של ' + custName(s.key));
+        return;
+      }
+      var b = s.cbread, o = sales().filter(function (x) { return keyOf(x) === s.key; })[0];
+      if (!o) {
+        var cu = custBy(s.key) || {key: s.key, 'שם': custName(s.key)}, last = cu.last || {};
+        o = {id: nid('m'), time: ymdhm(new Date()) + ':00', name: cu['שם'], phone: cu['טלפון'] || '', delivery: last.delivery || cu['איסוף או חלוקה'] || '', slice: last.slice || cu['פרוסה'] || '',
+          pay: validPay(cu['תשלום מועדף']) || '', notes: '', items: {}, units: 0, src: 'ידני', key: s.key, gift: {}};
+        D.orders.push(o);
+      }
+      o.gift = o.gift || {};
+      if ((o.gift[b] || 0) >= (o.items[b] || 0)) o.items[b] = (o.items[b] || 0) + 1; // every loaf of it is already free: add one more
+      o.gift[b] = (o.gift[b] || 0) + 1;
+      o.giftType = s.ctype; o.units = units(o.items); o.total = orderTotal(o.items, o.gift);
+      if (s.note) o.notes = [o.notes, s.note].filter(Boolean).join(' · ');
+      sendOrder(o); logGifts(o);
+      closeSheet(); render(); toast(b + ' בחינם ל' + custName(s.key));
+    },
+    ungift: function (el) {
+      var g = el.getAttribute('data-g');
+      D.gifts = (D.gifts || []).filter(function (x) { return (x.gid || x.order) !== g; });
+      send({act: 'ungift', gid: g}); render(); toast('הפיצוי בוטל');
+    },
+
     // payments
     payNow: function (el) {
-      var k = el.getAttribute('data-k'), b = balance(k);
+      var k = el.getAttribute('data-k'), b = TAB === 'pay' ? dueOf(k) : balance(k);
       if (b <= 0.004) return;
       addPay(k, b, el.getAttribute('data-m'), '');
       toast(custName(k) + ' שילם ' + nis(b) + ' ב' + el.getAttribute('data-m'), function () { A.unpay({getAttribute: function () { return LASTPAY; }}); });
     },
-    payOther: function (el) { var k = el.getAttribute('data-k'), b = balance(k); openSheet({type: 'amount', key: k, due: b, amount: b > 0 ? String(b) : '', method: 'מזומן', note: '', back: S}); },
+    payOther: function (el) { var k = el.getAttribute('data-k'), b = TAB === 'pay' && !S ? dueOf(k) : balance(k); openSheet({type: 'amount', key: k, due: b, amount: b > 0 ? String(b) : '', method: 'מזומן', note: '', back: S}); },
     saveAmount: function () {
       var s = S, a = Number(String(s.amount).replace(/[^\d.]/g, ''));
       if (!a) return;
@@ -901,9 +1188,46 @@
       var mm = S.menu[n] || (S.menu[n] = {price: m.price, cost: m.cost, inMenu: m.inMenu, popular: m.popular});
       mm[f] = !mm[f]; (S.mchanged[n] = S.mchanged[n] || {})[f] = 1; S.dirty = true; renderSheet();
     },
-    shiftWeek: function () {
-      ['תאריך אפייה', 'פתיחה', 'סגירה'].forEach(function (k) { if (S.v[k]) { S.v[k] = addDays(S.v[k], 7); S.changed[k] = 1; } });
-      S.dirty = true; renderSheet();
+    newPlan: function () { openSheet(planForm(null)); },
+    editPlan: function (el) { var p = (D.plans || []).filter(function (x) { return x.id === el.getAttribute('data-id'); })[0]; if (p) openSheet(planForm(p)); },
+    pq: function (el) {
+      var f = el.getAttribute('data-f'), n = el.getAttribute('data-n'), d = Number(el.getAttribute('data-d')), p = S.p;
+      p[f][n] = Math.max(0, (p[f][n] || 0) + d);
+      if (f === 'aside' && p.aside[n] > (p.stock[n] || 0)) p.stock[n] = p.aside[n]; // what is set aside is baked too
+      if (f === 'stock' && (p.aside[n] || 0) > p.stock[n]) p.aside[n] = p.stock[n];
+      if (!p.aside[n]) delete p.aside[n];
+      renderSheet();
+    },
+    savePlan: function () {
+      var p = S.p, back = S.back;
+      Object.keys(p.stock).forEach(function (b) { if (!planBreads(p).some(function (m) { return m.name === b; })) delete p.stock[b]; });
+      Object.keys(p.aside).forEach(function (b) { if (!p.stock[b]) delete p.aside[b]; });
+      D.plans = (D.plans || []).filter(function (x) { return x.id !== p.id; }).concat([p]);
+      send({act: 'plan', plan: p});
+      S = back; if (S) renderSheet(); else closeSheet();
+      toast('האפייה של ' + dayLabel(p.bake) + ' נשמרה');
+    },
+    delPlan: function () {
+      if (!S.sure) { S.sure = true; return renderSheet(); }
+      var id = S.p.id;
+      D.plans = (D.plans || []).filter(function (x) { return x.id !== id; });
+      send({act: 'unplan', id: id});
+      S = S.back; if (S) renderSheet(); else closeSheet();
+      toast('האפייה המתוכננת נמחקה');
+    },
+    advNo: function () { S.advSure = false; renderSheet(); },
+    advance: function () {
+      if (!S.advSure) { S.advSure = true; return renderSheet(); }
+      var next = plans().filter(function (p) { return p.bake > D.bake; })[0];
+      if (!next) return;
+      if (Q.length && !DEMO) return toast('יש שינויים שעוד לא נשלחו. רגע, ונסה שוב');
+      syncState('busy');
+      call({act: 'advance'}).then(function (res) {
+        if (!res || !res.ok) throw new Error(res && res.message || 'שגיאה');
+        if (res.load && res.load.ok) { D = res.load; ls(LS.data, JSON.stringify(D)); } else advanceLocal(next);
+        PAST = {}; sub.day = ''; sub.pd = '';
+        closeSheet(); render(); toast('עברת לאפייה של ' + dayLabel(D.bake));
+      }).catch(function (e) { syncState(); toast(navigator.onLine ? 'לא הצליח: ' + e.message : 'אין קליטה. המעבר צריך חיבור, נסה שוב'); });
     },
     saveSettings: function () {
       var vals = {};
@@ -937,8 +1261,9 @@
   function addPay(key, amount, method, note) {
     var pid = nid('p'); LASTPAY = pid;
     var c = custBy(key);
-    D.payments.push({time: ymdhm(new Date()), bake: D.bake, key: key, name: custName(key), amount: r2(amount), method: method, note: note, pid: pid});
-    send({act: 'pay', pid: pid, key: key, name: c && c['שם'] || custName(key), amount: r2(amount), method: method, note: note, bake: D.bake});
+    var day = TAB === 'pay' ? payBake() : D.bake;
+    D.payments.push({time: ymdhm(new Date()), bake: day, key: key, name: custName(key), amount: r2(amount), method: method, note: note, pid: pid});
+    send({act: 'pay', pid: pid, key: key, name: c && c['שם'] || custName(key), amount: r2(amount), method: method, note: note, bake: day});
     render();
   }
   function reserveOne(c) {
@@ -951,6 +1276,13 @@
   function ensureCust(key, name, phone) {
     if (custBy(key)) return;
     D.customers.push({key: key, 'שם': name || phone, 'טלפון': phone, 'סטטוס': 'חדש'});
+  }
+  function syncAside() {
+    clearTimeout(timers.aside);
+    var a = asideOrder();
+    if (!a) return;
+    if (!units(a.items)) { D.orders = D.orders.filter(function (x) { return x !== a; }); if (a.sent) send({act: 'removeOrder', id: a.id}); render(); return; }
+    a.sent = true; sendOrder(a);
   }
   function setSettings(vals, msg) {
     var old = {};
@@ -985,13 +1317,18 @@
     if (t.id === 'q') {
       sub.q = t.value;
       var v = document.getElementById('view'), keep = t.selectionStart;
-      v.innerHTML = vPeople();
-      var q = document.getElementById('q'); q.focus(); try { q.setSelectionRange(keep, keep); } catch (er) {}
+      patch(v, vPeople()); void keep;
       return;
     }
     if (!S) return;
-    if (t.id === 'oq') { S.q = t.value; renderSheet(); return; }
-    if (t.hasAttribute('data-f')) { S[t.getAttribute('data-f')] = t.value; if (S.type === 'amount' || t.getAttribute('data-f') === 'total') renderSheet(); return; }
+    if (t.id === 'oq' || t.id === 'gq') { S.q = t.value; renderSheet(); return; }
+    if (t.hasAttribute('data-f')) { S[t.getAttribute('data-f')] = t.value; if (S.type === 'amount' || S.type === 'comp' || t.getAttribute('data-f') === 'total') renderSheet(); return; }
+    if (t.hasAttribute('data-p') && S.type === 'plan') {
+      var pv = t.value; if (t.type === 'datetime-local') pv = pv.replace('T', ' ');
+      S.p[t.getAttribute('data-p')] = pv;
+      if (t.type === 'date') renderSheet();
+      return;
+    }
     if (t.hasAttribute('data-e')) { S.edit[t.getAttribute('data-e')] = t.value; if (!S.dirty) { S.dirty = true; renderSheet(); } return; }
     if (t.hasAttribute('data-s')) {
       var k = t.getAttribute('data-s'), v2 = t.value;
@@ -1003,6 +1340,15 @@
       var n = t.getAttribute('data-n'), m = menuBy(n), f = t.getAttribute('data-m');
       var mm = S.menu[n] || (S.menu[n] = {price: m.price, cost: m.cost, inMenu: m.inMenu, popular: m.popular});
       mm[f] = t.value; (S.mchanged[n] = S.mchanged[n] || {})[f] = 1; if (!S.dirty) { S.dirty = true; renderSheet(); }
+    }
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.id !== 'daysel') return;
+    sub.day = e.target.value; render();
+    if (sub.day && !pastOf(sub.day)) {
+      var d = sub.day;
+      call({act: 'day', bake: d}).then(function (res) { PAST[d] = res && res.ok ? res.orders : []; render(); })
+        .catch(function () { toast('אין חיבור. נסה שוב'); sub.day = ''; render(); });
     }
   });
   document.addEventListener('keydown', function (e) {

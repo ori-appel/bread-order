@@ -6,7 +6,10 @@
  * המפתח נשמר ב־Script Properties ורק מי שמחזיק אותו יכול לקרוא או לשנות.
  * כדי לראות את המפתח ואת הקישור לטלפון: בוחרים adminKey למעלה ולוחצים Run, ואז View > Logs.
  */
-var ADM = {pay: 'תשלומים', removed: 'הזמנות שנמחקו', site: 'https://hashachen.pages.dev/admin/'};
+var ASIDE = 'בצד'; // bread put aside by Ori: a row in "הזמנות" with this name and source, never a customer or a sale
+var ADM = {pay: 'תשלומים', removed: 'הזמנות שנמחקו', plans: 'אפיות הבאות', site: 'https://hashachen.pages.dev/admin/'};
+// a bake planned ahead. The day after the current bake (from 00:00) the nearest one becomes the current bake.
+var PLAN_HEAD = ['תאריך אפייה', 'פתיחה', 'סגירה', 'ספיישל', 'מלאי', 'בצד', 'מזהה'];
 var PAY_METHODS = ['מזומן', 'ביט', 'פייבוקס', 'העברה'];
 var PAY_HEAD = ['זמן', 'תאריך אפייה', 'לקוח', 'שם', 'סכום ₪', 'אמצעי', 'הערה', 'מזהה'];
 // settings rows the app uses, added once by setup with these defaults
@@ -24,6 +27,8 @@ function admin_(body) {
   if (!adminOk_(body.admin)) return {ok: false, error: 'key'};
   try {
     if (body.act === 'load') return adminLoad_();
+    if (body.act === 'day') return adminDay_(String(body.bake || ''));
+    if (body.act === 'advance') { var adv = advanceBake_(true); if (adv.ok) adv.load = adminLoad_(); return adv; }
     var lock = LockService.getDocumentLock();
     if (!lock.tryLock(30000)) return {ok: false, error: 'busy'};
     try {
@@ -37,6 +42,9 @@ function admin_(body) {
         case 'unpay': res = admUnpay_(body.pid); break;
         case 'customer': res = admCustomer_(body); break;
         case 'gift': res = admGift_(body); break;
+        case 'ungift': res = admUngift_(body.gid); break;
+        case 'plan': res = admPlan_(body.plan || {}); break;
+        case 'unplan': res = admUnplan_(body.id); break;
         default: return {ok: false, error: 'act'};
       }
       SpreadsheetApp.flush();
@@ -107,10 +115,60 @@ function setupAdmin_() {
     ps.getRange('A1').setNote('נרשם מהאפליקציה בכל לחיצה על "שילם". אפשר גם לתקן ידנית.');
     ps.getRange('F2:F').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(PAY_METHODS, true).setAllowInvalid(true).build());
   }
+  plansSheet_();
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'nextBakeTick'; })) {
+    ScriptApp.newTrigger('nextBakeTick').timeBased().everyHours(1).create();
+  }
+}
+
+// one row of "הזמנות" -> what the app needs. Gift breads (column "פינוק") are baked and counted in stock,
+// but are not charged: the calculated total leaves them out.
+function orderRow_(r, oh, price) {
+  var c = function (n) { var i = oh.indexOf(n); return i >= 0 ? r[i] : ''; };
+  var num = function (v) { return Number(String(v).replace(/[^\d.\-]/g, '')) || 0; };
+  var items = {}, units = 0, calc = 0;
+  oh.forEach(function (h, j) {
+    if (!h || ORDER_COLS.indexOf(h) >= 0) return;
+    var q = Number(r[j]) || 0;
+    if (q > 0) { items[h] = q; units += q; calc += q * (price[h] || price[breadName_(h)] || 0); }
+  });
+  var gp = String(c('פינוק')).split(' · '), gift = parseItems_(gp[0]), giftType = (gp[1] || '').trim() === 'פיצוי' ? 'לחם חינם כפיצוי' : 'לחם מתנה';
+  Object.keys(gift).forEach(function (b) { calc -= Math.min(gift[b], items[b] || 0) * (price[b] || price[breadName_(b)] || 0); });
+  var t = String(c('סה״כ ₪')).trim();
+  return {bake: ymd_(r[1]).day || String(r[1]).trim(), id: c('מזהה'), time: c('זמן'), name: c('שם'), phone: c('טלפון'),
+    delivery: c('איסוף או חלוקה'), slice: c('פרוסה'), pay: c('תשלום'), notes: c('הערה'), total: t !== '' ? num(t) : Math.max(0, calc),
+    items: items, units: units, gift: gift, giftType: Object.keys(gift).length ? giftType : '', src: c('מקור'),
+    device: c('מכשיר'), visit: c('ביקור'), from: c('הגיע מ')};
+}
+function priceMap_() {
+  var price = {};
+  ss_().getSheetByName(SH.menu).getDataRange().getDisplayValues().slice(1).forEach(function (r) { price[String(r[0]).trim()] = Number(String(r[4]).replace(/[^\d.]/g, '')) || 0; });
+  return price;
+}
+
+// a past bake day, read only: from the order page, or from the old forms
+function adminDay_(day) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(day)) return {ok: false, error: 'invalid'};
+  var ss = ss_(), price = priceMap_();
+  var od = ss.getSheetByName(SH.orders).getDataRange().getDisplayValues();
+  var oh = od[0].map(function (h) { return String(h).trim(); });
+  var orders = [];
+  od.slice(1).forEach(function (r) { var o = orderRow_(r, oh, price); if (o.bake === day && (o.name || o.phone)) orders.push(o); });
+  if (!orders.length) {
+    var hs = ss.getSheetByName(SH.history);
+    if (hs && hs.getLastRow() > 1) hs.getRange(2, 1, hs.getLastRow() - 1, HIST_HEAD.length).getDisplayValues().forEach(function (r, i) {
+      if (ymd_(r[0]).day !== day) return;
+      var items = parseItems_(r[3]), u = 0; Object.keys(items).forEach(function (b) { u += items[b]; });
+      orders.push({bake: day, id: 'h' + i, time: '', name: r[1], phone: r[2], delivery: r[6], slice: r[7], pay: r[8], notes: r[9],
+        total: Number(String(r[5]).replace(/[^\d.]/g, '')) || 0, items: items, units: u, gift: {}, src: 'היסטוריה'});
+    });
+  }
+  return {ok: true, day: day, orders: orders};
 }
 
 // ---------------- load: everything the app shows, in one call ----------------
 function adminLoad_() {
+  advanceBake_(false); // in case the hourly check has not run yet
   var ss = ss_();
   var set = settings_();
   var bake = set['תאריך אפייה'] || '';
@@ -148,27 +206,19 @@ function adminLoad_() {
   var keyOf = ROW_KEYS_;
   var track = set['מעקב תשלומים מתאריך'] || bake;
   var charged = {}; // earlier tracked weeks, per customer
-  var orders = [];
+  var orders = [], before = [];
   od.slice(1).forEach(function (r, i) {
-    var b = ymd_(r[1]).day || String(r[1]).trim();
-    var items = {}, units = 0, calc = 0;
-    oh.forEach(function (h, j) {
-      if (!h || ORDER_COLS.indexOf(h) >= 0) return;
-      var q = Number(r[j]) || 0;
-      if (q > 0) { items[h] = q; units += q; calc += q * (price[h] || price[breadName_(h)] || 0); }
-    });
-    var t = String(r[oc('סה״כ ₪')]).trim();
-    var total = t !== '' ? num(t) : calc;
-    var id = r[idc], key = keyOf[id] || keyOf['#' + (i + 2)] || '';
-    if (b === bake) {
-      var g = function (n) { return oc(n) >= 0 ? r[oc(n)] : ''; };
-      orders.push({id: id, time: g('זמן'), name: g('שם'), phone: g('טלפון'), delivery: g('איסוף או חלוקה'),
-        slice: g('פרוסה'), pay: g('תשלום'), notes: g('הערה'), total: total, items: items, units: units,
-        src: g('מקור'), device: g('מכשיר'), visit: g('ביקור'), from: g('הגיע מ'), key: key});
-    } else if (track && b >= track && b < bake && key) {
-      charged[key] = (charged[key] || 0) + total;
+    var o = orderRow_(r, oh, price);
+    o.key = o.src === ASIDE ? '' : keyOf[o.id] || keyOf['#' + (i + 2)] || '';
+    if (o.bake === bake) orders.push(o);
+    else if (o.bake < bake && /^\d{4}-/.test(o.bake) && (o.name || o.phone)) {
+      before.push(o);
+      if (track && o.bake >= track && o.key) charged[o.key] = (charged[o.key] || 0) + o.total;
     }
   });
+  // the bake before this one stays at hand (who ordered, what, who paid) until the next switch
+  var prevDay = before.reduce(function (m, o) { return o.src !== ASIDE && o.bake > m ? o.bake : m; }, '');
+  var prev = prevDay ? {day: prevDay, label: label_(prevDay), orders: before.filter(function (o) { return o.bake === prevDay; })} : null;
 
   // customers: the calculated columns plus your own
   var cs = ss.getSheetByName(SH.customers);
@@ -206,20 +256,21 @@ function adminLoad_() {
   var gifts = [];
   var gs = ss.getSheetByName(SH.gifts);
   if (gs && gs.getLastRow() > 1) {
-    gs.getRange(2, 1, gs.getLastRow() - 1, 5).getDisplayValues().forEach(function (r) {
-      if (r[1]) gifts.push({day: ymd_(r[0]).day || r[0], who: r[1], key: keyFor_(r[1], r[1]), type: r[2], value: r[3], note: r[4]});
+    gs.getRange(2, 1, gs.getLastRow() - 1, 7).getDisplayValues().forEach(function (r) {
+      if (r[1]) gifts.push({day: ymd_(r[0]).day || r[0], who: r[1], key: keyFor_(r[1], r[1]), type: r[2], value: r[3], note: r[4],
+        bake: ymd_(r[5]).day || '', order: r[6]});
     });
   }
 
   return {ok: true, now: Date.now(), bake: bake, bakeLabel: label_(bake), settings: set, settingsRows: settingsRows,
     menu: menu, orders: orders, customers: customers, charged: charged, payments: payments, drafts: drafts,
-    gifts: gifts, stats: adminStats_(), payMethods: PAY_METHODS, giftTypes: GIFT_TYPES, delivery: DELIVERY};
+    gifts: gifts, track: track, prev: prev, plans: plans_(), stats: adminStats_(), payMethods: PAY_METHODS, giftTypes: GIFT_TYPES, delivery: DELIVERY};
 }
 
 // numbers per bake day for the stats screen (weeks and months): the old forms and the order page. Cached 10 minutes.
 function adminStats_() {
   var cache = CacheService.getScriptCache();
-  var hit = cache.get('admin-stats-v2');
+  var hit = cache.get('admin-stats-v3');
   if (hit) return JSON.parse(hit);
   var ss = ss_();
   var days = {};
@@ -235,24 +286,17 @@ function adminStats_() {
       add(ymd_(r[0]).day, parseItems_(r[3]), Number(String(r[5]).replace(/[^\d.]/g, '')) || 0);
     });
   }
-  var price = {};
-  ss.getSheetByName(SH.menu).getDataRange().getDisplayValues().slice(1).forEach(function (r) { price[String(r[0]).trim()] = Number(String(r[4]).replace(/[^\d.]/g, '')) || 0; });
+  var price = priceMap_();
   var od = ss.getSheetByName(SH.orders).getDataRange().getDisplayValues();
   var oh = od[0].map(function (h) { return String(h).trim(); });
-  var tc = oh.indexOf('סה״כ ₪');
   od.slice(1).forEach(function (r) {
-    var items = {}, calc = 0;
-    oh.forEach(function (h, j) {
-      if (!h || ORDER_COLS.indexOf(h) >= 0) return;
-      var q = Number(r[j]) || 0;
-      if (q > 0) { var b = breadName_(h); items[b] = (items[b] || 0) + q; calc += q * (price[h] || 0); }
-    });
-    var t = tc >= 0 ? String(r[tc]).trim() : '';
-    add(ymd_(r[1]).day, items, t !== '' ? Number(t.replace(/[^\d.]/g, '')) || 0 : calc);
+    var o = orderRow_(r, oh, price);
+    if (o.src === ASIDE || !(o.name || o.phone)) return; // bread set aside is not a sale
+    add(o.bake, o.items, o.total);
   });
   var list = Object.keys(days).sort().map(function (k) { var d = days[k]; d.total = Math.round(d.total); d.units = r1_(d.units); return d; });
   var out = {days: list.slice(-80)};
-  try { cache.put('admin-stats-v2', JSON.stringify(out), 600); } catch (e) {}
+  try { cache.put('admin-stats-v3', JSON.stringify(out), 600); } catch (e) {}
   return out;
 }
 
@@ -291,7 +335,10 @@ function admMenu_(b) {
 function admOrder_(o) {
   var sh = ss_().getSheetByName(SH.orders);
   var items = items_(o.items);
-  var header = ensureColumns_(sh, Object.keys(items).concat(['מזהה']));
+  var header = ensureColumns_(sh, Object.keys(items).concat(['מזהה', 'פינוק']));
+  var gift = items_(o.gift);
+  Object.keys(gift).forEach(function (b) { gift[b] = Math.min(gift[b], items[b] || 0); if (!gift[b]) delete gift[b]; });
+  var giftText = Object.keys(gift).length ? itemsText_(gift) + (o.giftType === 'לחם חינם כפיצוי' ? ' · פיצוי' : '') : '';
   var idc = header.indexOf('מזהה');
   var r = o.id ? findOrder_(sh, idc, o.id) : 0;
   var name = safe_(clean_(o.name, 60)), phone = clean_(o.phone, 20).replace(/[^\d+]/g, '');
@@ -308,8 +355,14 @@ function admOrder_(o) {
       case 'פרוסה': return clean_(o.slice, 20);
       case 'תשלום': return clean_(o.pay, 20);
       case 'הערה': return safe_(clean_(o.notes, 300));
-      case 'סה״כ ₪': return o.total === '' || o.total == null ? '' : Math.max(0, Number(o.total) || 0);
-      case 'מקור': return cur ? cur[j] : 'ידני';
+      case 'סה״כ ₪': // written as a number, so the customers tab and the stats see the money of manual orders too
+        if (o.aside) return 0;
+        if (o.total !== '' && o.total != null) return Math.max(0, Number(o.total) || 0);
+        var pm = priceMap_(), t = 0;
+        Object.keys(items).forEach(function (b) { t += (items[b] - (gift[b] || 0)) * (pm[b] || 0); });
+        return t;
+      case 'מקור': return o.aside ? ASIDE : cur ? cur[j] : 'ידני';
+      case 'פינוק': return giftText;
       case 'מזהה': return cur ? cur[j] : (clean_(o.id, 40) || newId_('m'));
       default:
         if (ORDER_COLS.indexOf(h) >= 0) return cur ? cur[j] : '';
@@ -322,6 +375,7 @@ function admOrder_(o) {
     r = sh.getLastRow();
   }
   sh.getRange(r, idc + 1).setNumberFormat('@');
+  if (!o.aside) logOrderGifts_(row[idc], phone || name, gift, o.giftType, row[header.indexOf('תאריך אפייה')]);
   return {ok: true, id: row[idc]};
 }
 
@@ -345,6 +399,7 @@ function admRemoveOrder_(id) {
   head.forEach(function (h, j) { if (bh.indexOf(h) < 0) { bh.push(h); bin.getRange(1, bh.length).setValue(h); out.push(vals[j]); } });
   bin.appendRow(out);
   sh.deleteRow(r);
+  logOrderGifts_(id, '', {}, '', '');
   return {ok: true};
 }
 
@@ -394,13 +449,114 @@ function admCustomer_(b) {
 }
 
 function admGift_(b) {
-  var gs = ss_().getSheetByName(SH.gifts);
+  var gs = giftsSheet_();
   var who = clean_(b.phone, 20) || clean_(b.name, 60);
   if (!who) return {ok: false, error: 'invalid'};
   gs.appendRow([Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), safe_(who), clean_(b.type, 40),
-    b.value === '' || b.value == null ? '' : Number(b.value) || 0, safe_(clean_(b.note, 200))]);
+    b.value === '' || b.value == null ? '' : Number(b.value) || 0, safe_(clean_(b.note, 200)), clean_(b.bake, 10) || bakeDate_(), clean_(b.gid, 40)]);
   return {ok: true};
 }
+function admUngift_(gid) {
+  var gs = giftsSheet_(), r = findCol_(gs, 7, gid);
+  if (r) gs.deleteRow(r);
+  return {ok: true};
+}
+// "פינוקים" gets two more columns: which bake day, and which order (or id) the row came from
+function giftsSheet_() {
+  var gs = ss_().getSheetByName(SH.gifts);
+  if (String(gs.getRange(1, 6).getDisplayValues()[0][0]).trim() !== 'לאפיית') {
+    gs.getRange(1, 6, 1, 2).setValues([['לאפיית', 'מזהה']]).setFontWeight('bold').setBackground('#f3e4c4');
+    gs.getRange('F:G').setNumberFormat('@');
+  }
+  return gs;
+}
+// the gift breads of an order are written to "פינוקים" (and rewritten when the order changes)
+function logOrderGifts_(id, who, gift, type, bake) {
+  var gs = giftsSheet_();
+  for (var r = gs.getLastRow(); r >= 2; r--) if (String(gs.getRange(r, 7).getDisplayValues()[0][0]) === 'order:' + id) gs.deleteRow(r);
+  var price = priceMap_();
+  type = type === 'לחם חינם כפיצוי' ? type : 'לחם מתנה';
+  Object.keys(gift).forEach(function (b) {
+    gs.appendRow([Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), safe_(who), type, gift[b] * (price[b] || 24), gift[b] + ' ' + b,
+      ymd_(bake).day || String(bake), 'order:' + id]);
+  });
+}
+
+// ---------------- bakes planned ahead ----------------
+function plansSheet_() {
+  var ss = ss_(), sh = ss.getSheetByName(ADM.plans);
+  if (!sh) {
+    sh = ss.insertSheet(ADM.plans);
+    sh.setRightToLeft(true);
+    sh.getRange('A:G').setNumberFormat('@');
+    sh.getRange(1, 1, 1, PLAN_HEAD.length).setValues([PLAN_HEAD]);
+    styleHeader_(sh, PLAN_HEAD.length);
+    sh.setFrozenRows(1);
+    sh.getRange('A1').setNote('אפיות שתכננת מראש באפליקציה. ביום שאחרי האפייה הנוכחית (מחצות) הקרובה עוברת להגדרות ולתפריט ונמחקת מכאן.');
+  }
+  return sh;
+}
+function plans_() {
+  var sh = plansSheet_();
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, PLAN_HEAD.length).getDisplayValues()
+    .filter(function (r) { return /^\d{4}-\d\d-\d\d$/.test(String(r[0]).trim()); })
+    .map(function (r) { return {bake: String(r[0]).trim(), opens: r[1], closes: r[2], special: r[3], stock: parseItems_(r[4]), aside: parseItems_(r[5]), id: r[6]}; })
+    .sort(function (a, b) { return a.bake < b.bake ? -1 : a.bake > b.bake ? 1 : 0; });
+}
+function admPlan_(p) {
+  var bake = clean_(p.bake, 10);
+  if (!/^\d{4}-\d\d-\d\d$/.test(bake)) return {ok: false, error: 'invalid', message: 'תאריך אפייה חסר'};
+  var sh = plansSheet_(), id = clean_(p.id, 40) || newId_('n');
+  var row = [bake, clean_(p.opens, 16), clean_(p.closes, 16), clean_(p.special, 60), itemsText_(counts_(p.stock, true)), itemsText_(counts_(p.aside, false)), id];
+  var r = findCol_(sh, 7, id) || sh.getLastRow() + 1;
+  sh.getRange(r, 1, 1, row.length).setNumberFormat('@').setValues([row.map(safe_)]);
+  return {ok: true, id: id};
+}
+// {bread: n} from the app; stock may be 0 (that bread is not baked that week)
+function counts_(raw, zero) {
+  var out = {};
+  Object.keys(raw || {}).forEach(function (k) {
+    var q = Math.floor(Number(raw[k])), n = clean_(k, 40);
+    if (n && q >= (zero ? 0 : 1) && q <= 500) out[n] = q;
+  });
+  return out;
+}
+function admUnplan_(id) {
+  var sh = plansSheet_(), r = findCol_(sh, 7, id);
+  if (r) sh.deleteRow(r);
+  return {ok: true};
+}
+// the nearest planned bake becomes the current one: settings, stock, and the bread you always set aside.
+// On its own it happens only from the day after the current bake; force = the "switch now" button.
+function advanceBake_(force) {
+  var cur = bakeDate_(), today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  if (!force && (!cur || today <= cur)) return {ok: false, error: 'early'};
+  var sh = ss_().getSheetByName(ADM.plans);
+  if (!sh || sh.getLastRow() < 2) return {ok: false, error: 'noplan', message: 'אין אפייה מתוכננת'};
+  var next = plans_().filter(function (p) { return p.bake > cur; })[0];
+  if (!next) return {ok: false, error: 'noplan', message: 'אין אפייה מתוכננת'};
+  var lock = LockService.getDocumentLock();
+  if (lock && !lock.tryLock(30000)) return {ok: false, error: 'busy'};
+  try {
+    if (bakeDate_() !== cur) return {ok: true}; // someone else switched meanwhile
+    var v = {'תאריך אפייה': next.bake, 'פתיחה': next.opens, 'סגירה': next.closes, 'מצב': 'אוטומטי'};
+    if (next.special || settings_()['ספיישל השבוע'] !== undefined) v['ספיישל השבוע'] = next.special;
+    admSettings_(v);
+    Object.keys(next.stock).forEach(function (b) { admMenu_({field: 'stock', name: b, value: next.stock[b]}); });
+    if (Object.keys(next.aside).length) admOrder_({aside: true, name: ASIDE, items: next.aside, bake: next.bake});
+    var r = findCol_(sh, 7, next.id);
+    if (r) sh.deleteRow(r);
+    SpreadsheetApp.flush();
+    var c = CacheService.getScriptCache();
+    c.remove(CACHE_KEY); c.remove('admin-stats-v3');
+    return {ok: true, bake: next.bake};
+  } finally {
+    if (lock) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+/** רץ כל שעה (setup מתקין): מעביר לאפייה המתוכננת הבאה ביום שאחרי האפייה. */
+function nextBakeTick() { advanceBake_(false); }
 
 // ---------------- helpers ----------------
 function newId_(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
