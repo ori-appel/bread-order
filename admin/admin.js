@@ -4,7 +4,9 @@
 (function () {
   'use strict';
   var API = (window.BREAD_CONFIG && window.BREAD_CONFIG.api) || '';
-  var LS = {key: 'bk-admin', data: 'bk-data', queue: 'bk-queue', tab: 'bk-tab'};
+  // demo: /admin/#demo shows made-up data and saves nothing (for trying the app before it is connected)
+  var DEMO = /[#?&]demo\b/.test(location.hash + location.search) && !!window.BREAD_DEMO;
+  var LS = DEMO ? {key: 'demo-k', data: 'demo-data', queue: 'demo-queue', tab: 'demo-tab'} : {key: 'bk-admin', data: 'bk-data', queue: 'bk-queue', tab: 'bk-tab'};
   var KEY = '', D = null, Q = [], TAB = 'week', S = null; // S = the open sheet
   var sending = false, offline = false, lastLoad = 0, reloadT = 0, sub = {bake: 'bake', people: 'all', stats: 'weeks'};
   var app = document.getElementById('app');
@@ -76,9 +78,9 @@
   (function start() {
     var m = location.hash.match(/k=([A-Za-z0-9]{20,})/);
     if (m) { ls(LS.key, m[1]); history.replaceState(null, '', location.pathname + location.search); }
-    KEY = ls(LS.key) || '';
-    try { Q = JSON.parse(ls(LS.queue) || '[]'); } catch (e) { Q = []; }
-    try { D = JSON.parse(ls(LS.data) || 'null'); } catch (e) { D = null; }
+    KEY = DEMO ? 'demo' : ls(LS.key) || '';
+    try { Q = DEMO ? [] : JSON.parse(ls(LS.queue) || '[]'); } catch (e) { Q = []; }
+    try { D = DEMO ? null : JSON.parse(ls(LS.data) || 'null'); } catch (e) { D = null; }
     TAB = ls(LS.tab) || 'week';
     if (!TABS.some(function (t) { return t[0] === TAB; })) TAB = 'week';
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
@@ -102,6 +104,7 @@
   function shell() {
     app.innerHTML =
       '<header class="top"><img src="../img/logo-head.png" alt=""><div class="t"><b>ניהול</b><span id="bk"></span></div><div class="sp"></div>' +
+      (DEMO ? '<span class="tag w" title="נתונים בדויים, שום דבר לא נשמר">הדגמה</span>' : '') +
       '<button class="sync" id="sync" data-a="refresh" title="רענון"><i></i><span></span></button>' +
       '<button class="ib" data-a="settings" aria-label="הגדרות">' + I.gear + '</button></header>' +
       '<main class="view" id="view"></main>' +
@@ -113,6 +116,11 @@
 
   // ---------- server ----------
   function call(body) {
+    if (DEMO) { // nothing leaves the phone: the changes were already made on the screen
+      var res = body.act === 'load' ? (D ? JSON.parse(JSON.stringify(D)) : JSON.parse(JSON.stringify(window.BREAD_DEMO))) : {ok: true, pid: body.pid, id: body.order && body.order.id};
+      res.now = Date.now();
+      return new Promise(function (ok) { setTimeout(function () { ok(res); }, 250); });
+    }
     body.admin = KEY;
     return fetch(API, {method: 'POST', body: JSON.stringify(body)}).then(function (r) { return r.json(); });
   }
@@ -162,7 +170,7 @@
     var cls = force === 'busy' || sending ? 'busy' : offline ? 'off' : '';
     el.className = 'sync ' + cls;
     el.querySelector('span').textContent = offline ? (Q.length ? 'אין קליטה · ' + Q.length + ' ממתינים' : 'אין קליטה') :
-      Q.length || sending ? 'שומר…' : force === 'busy' ? 'מרענן…' : 'מעודכן';
+      Q.length || sending ? 'שומר…' : force === 'busy' ? 'מרענן…' : DEMO ? 'לא נשמר' : 'מעודכן';
   }
 
   // ---------- derived numbers ----------
