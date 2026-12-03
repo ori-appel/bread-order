@@ -498,7 +498,7 @@ var BREAD_KEYS = [['תאנים', 'תאנים ופרג'], ['פרג', 'אגוזי 
   ['איטלקי', 'איטלקי'], ['חלפיניו', 'חלפיניו גאודה'], ['חצי חצי', 'צימוקים אגוזים'], ['צימוקים', 'צימוקים אגוזים'],
   ['בצל', 'בצל מקורמל'], ['פולנטה', 'פולנטה פלפל שחור'], ['באגט', 'באגט'], ['בייגל', 'בייגל'], ['פרעצל', 'פרעצל'],
   ['100% מלא', 'מלא']];
-var ROW_KEYS_ = {}, LAST_ITEMS_ = {}, NAME_KEYS_ = {}; // filled by computeCustomers_
+var ROW_KEYS_ = {}, LAST_ITEMS_ = {}, RECENT_ITEMS_ = {}, NAME_KEYS_ = {}; // filled by computeCustomers_
 var ORDER_COLS = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור', 'מכשיר', 'מזהה', 'ביקור', 'הגיע מ', 'פינוק'];
 
 // a name you type in "לקוחות" is kept: it is saved here (by customer) and wins over the calculated name.
@@ -872,7 +872,7 @@ function computeCustomers_() {
   });
 
   // for the manager app: the customer of each order, the last order of each customer, and known names
-  ROW_KEYS_ = {}; LAST_ITEMS_ = {}; NAME_KEYS_ = full;
+  ROW_KEYS_ = {}; LAST_ITEMS_ = {}; RECENT_ITEMS_ = {}; NAME_KEYS_ = full;
   var lastWhen = {};
   recs.forEach(function (o) {
     if (!o.key || o.key === NOT_CUSTOMER || o.gift) return;
@@ -880,10 +880,16 @@ function computeCustomers_() {
     if (o.row && !ROW_KEYS_['#' + o.row]) ROW_KEYS_['#' + o.row] = o.key;
     if (o.share || !Object.keys(o.items).length) return;
     var w = (o.when || '') + ' ' + (o.time || '');
+    (RECENT_ITEMS_[o.key] = RECENT_ITEMS_[o.key] || []).push({w: w, items: o.items});
     if (!lastWhen[o.key] || w >= lastWhen[o.key]) {
       lastWhen[o.key] = w;
       LAST_ITEMS_[o.key] = {day: o.day, items: o.items, delivery: o.delivery || '', slice: o.slice || '', pay: o.pay || ''};
     }
+  });
+
+  // the last 6 orders of each customer, newest first (the app suggests what a regular usually takes)
+  Object.keys(RECENT_ITEMS_).forEach(function (k) {
+    RECENT_ITEMS_[k] = RECENT_ITEMS_[k].sort(function (a, b) { return a.w < b.w ? 1 : a.w > b.w ? -1 : 0; }).slice(0, 6).map(function (x) { return x.items; });
   });
 
   // ----- add it up -----

@@ -229,6 +229,7 @@ function adminLoad_() {
     ch.forEach(function (h, j) { if (h && r[j] !== '') o[h] = r[j]; });
     o.key = r[ch.indexOf('מזהה')];
     o.last = LAST_ITEMS_[o.key] || null;
+    if (o['שמירה קבועה']) o.recent = RECENT_ITEMS_[o.key] || [];
     return o;
   });
 

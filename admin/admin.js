@@ -75,7 +75,7 @@
   var TABS = [['week', 'השבוע'], ['pay', 'תשלומים'], ['bake', 'יום אפייה'], ['people', 'לקוחות'], ['stats', 'נתונים']];
 
   // ---------- start ----------
-  (function start() {
+  function start() {
     var m = location.hash.match(/k=([A-Za-z0-9]{20,})/);
     if (m) { ls(LS.key, m[1]); history.replaceState(null, '', location.pathname + location.search); }
     KEY = DEMO ? 'demo' : ls(LS.key) || '';
@@ -92,7 +92,7 @@
     setInterval(function () { if (document.visibilityState === 'visible' && !S) load(true); }, 90000);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Date.now() - lastLoad > 30000) { flush(); load(true); } });
     window.addEventListener('online', function () { flush(); });
-  })();
+  }
 
   function lockScreen(msg) {
     app.innerHTML = '<div class="lock"><div class="card"><img src="../img/logo-head.png" alt="">' +
@@ -314,26 +314,67 @@
     return '<p class="note" style="margin:10px 0 0">' + (n ? 'האפייה הבאה: ' + esc(dayLabel(n.bake)) + ', נכנסת לבד ביום שאחרי האפייה. ' : 'עוד לא תכננת את האפייה הבאה. ') +
       '<button class="link" data-a="' + (n ? 'editPlan" data-id="' + esc(n.id) : 'newPlan') + '">' + (n ? 'עריכה' : 'לתכנן עכשיו') + '</button></p>';
   }
-  function reserveCard() {
-    var regs = D.customers.filter(function (c) { return c['שמירה קבועה'] === 'שומר תמיד' || c['שמירה קבועה'] === 'שואל קודם'; });
-    var has = {}; D.orders.forEach(function (o) { has[keyOf(o)] = 1; });
-    var pendingAuto = regs.filter(function (c) { return c['שמירה קבועה'] === 'שומר תמיד' && !has[c.key] && Object.keys(standing(c)).length; });
-    var rows = regs.sort(function (a, b) { return (has[a.key] ? 1 : 0) - (has[b.key] ? 1 : 0) || String(a['שם']).localeCompare(b['שם'], 'he'); }).map(function (c) {
-      var it = standing(c), ask = c['שמירה קבועה'] === 'שואל קודם', done = has[c.key];
-      return '<div class="row"><div class="grow"><b>' + esc(c['שם']) + ' ' + (ask ? '<span class="tag w">שואל קודם</span>' : '<span class="tag">שומר תמיד</span>') + '</b><small>' + esc(itemsText(it) || 'לא נבחר לחם קבוע') + '</small></div>' +
-        (done ? '<span class="tag g">✓ שמור</span>' :
-          (ask && waLink(c['טלפון']) ? '<a class="b s" href="' + waLink(c['טלפון']) + '" target="_blank" rel="noopener" aria-label="וואטסאפ">' + I.wa + '</a>' : '') +
-          '<button class="b s p" data-a="reserve" data-k="' + esc(c.key) + '"' + (Object.keys(it).length ? '' : ' disabled') + '>שמור</button>') + '</div>';
-    }).join('');
-    return '<div class="card"><div class="ch"><h2>שמירות לקבועים</h2>' + (pendingAuto.length > 1 ? '<button class="b s" data-a="reserveAll">שמור לכולם (' + pendingAuto.length + ')</button>' : '') + '</div>' +
-      (rows || '<p class="empty">עוד אין קבועים לשמירה. בכרטיס לקוח מסמנים "שומר תמיד" או "שואל קודם" ובוחרים לחם קבוע.</p>') + '</div>';
+  // ----- regulars: reserved before the page opens -----
+  var REG = {'שומר תמיד': 'בלי לשאול', 'שואל קודם': 'שואל', 'שואל בלי ספיישל': 'שואל, בלי ספיישל'};
+  function regulars() { return D.customers.filter(function (c) { return REG[c['שמירה קבועה']] && c['סטטוס'] !== 'אוחד או נמחק'; }); }
+  function skipped() { // "לא השבוע": a settings row "קבועים שדילגו" = bake|key,key
+    var v = String(set('קבועים שדילגו')), i = v.indexOf('|');
+    return i > 0 && v.slice(0, i) === D.bake ? v.slice(i + 1).split(',').filter(Boolean) : [];
   }
+  function askedKey() { return 'bk-asked-' + D.bake; }
+  function asked() { try { return JSON.parse(ls(askedKey()) || '{}'); } catch (e) { return {}; } }
+  function special() { return set('ספיישל השבוע'); }
+  function reserveCard() {
+    var regs = regulars(), has = {}, sk = skipped(), ak = asked();
+    D.orders.forEach(function (o) { has[keyOf(o)] = o; });
+    var state = function (c) { return has[c.key] ? 3 : sk.indexOf(c.key) >= 0 ? 4 : c['שמירה קבועה'] === 'שומר תמיד' ? 0 : ak[c.key] ? 2 : 1; };
+    var pendingAuto = regs.filter(function (c) { return state(c) === 0 && units(standing(c)); });
+    var rows = regs.sort(function (a, b) { return state(a) - state(b) || String(a['שם']).localeCompare(b['שם'], 'he'); }).map(function (c) {
+      var st = state(c), it = standing(c), fixed = !!String(c['לחם קבוע'] || '').trim();
+      var tag = '<span class="tag' + (c['שמירה קבועה'] === 'שומר תמיד' ? '' : ' w') + '">' + REG[c['שמירה קבועה']] + '</span>';
+      var line = st === 3 ? '✓ שמור: ' + itemsText(has[c.key].items) : st === 4 ? 'לא השבוע' : (fixed ? 'קבוע: ' : 'בדרך כלל: ') + (itemsText(it) || 'אין עוד הזמנות קודמות');
+      var btns;
+      if (st === 3) btns = '<button class="link" data-a="editOrder" data-id="' + esc(has[c.key].id) + '">עריכה</button>';
+      else if (st === 4) btns = '<button class="link" data-a="unskip" data-k="' + esc(c.key) + '">ביטול</button>';
+      else btns = (c['שמירה קבועה'] !== 'שומר תמיד' && waLink(c['טלפון']) ? '<a class="b s' + (ak[c.key] ? '' : ' on') + '" href="' + askLink(c) + '" target="_blank" rel="noopener" data-a="asked" data-k="' + esc(c.key) + '" aria-label="לשאול בוואטסאפ">' + I.wa + '</a>' : '') +
+        '<button class="b s p" data-a="reserve" data-k="' + esc(c.key) + '"' + (units(it) ? '' : ' disabled') + '>כרגיל</button>' +
+        '<button class="b s" data-a="reserveEdit" data-k="' + esc(c.key) + '">לשנות</button>' +
+        '<button class="link" data-a="skip" data-k="' + esc(c.key) + '">לא השבוע</button>';
+      return '<div class="row' + (st >= 3 ? ' done' : '') + '" style="flex-wrap:wrap"><div class="grow" style="min-width:150px"><b>' + esc(c['שם']) + ' ' + tag + (st === 2 ? ' <span class="tag">נשאל</span>' : '') + '</b><small>' + esc(line) + '</small></div>' +
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + btns + '</div></div>';
+    }).join('');
+    var n = {wait: regs.filter(function (c) { return state(c) < 3; }).length};
+    return '<div class="card"><div class="ch"><h2>קבועים השבוע</h2>' + (pendingAuto.length ? '<button class="b s" data-a="reserveAll">לשמור לכל ה"בלי לשאול" (' + pendingAuto.length + ')</button>' : '<span class="mut sm">' + (regs.length ? n.wait + ' מחכים' : '') + '</span>') + '</div>' +
+      (rows || '<p class="empty">עוד אין קבועים. בכרטיס לקוח בוחרים "שמירה לפני פתיחת הדף".</p>') +
+      (regs.length ? '<p class="note">"כרגיל" שומר את מה שכתוב. וואטסאפ רק פותח שיחה עם הודעה מוכנה, ואתה מחליט אם לשלוח.</p>' : '') + '</div>';
+  }
+  // the WhatsApp ask, in Ori's words. The special line only for who hears about it.
+  function askText(c) {
+    var first = String(c['שם'] || '').trim().split(/\s+/)[0] || '';
+    var sp = special(), lines = ['היי ' + first + ' בוקר טוב!', 'לשמור לכם לחם לשבוע הבא?'];
+    if (sp && c['שמירה קבועה'] !== 'שואל בלי ספיישל') lines.push('הספיישל יהיה ' + sp);
+    return lines.join('\n');
+  }
+  function askLink(c) { var w = waLink(c['טלפון']); return w ? w + '?text=' + encodeURIComponent(askText(c)) : ''; }
+  // what to reserve: "לחם קבוע" (with "ספיישל" = this week's special, and "; אם הספיישל X: ..." for a week with that special),
+  // otherwise what he took most often in his last orders
   function standing(c) {
-    var it = parseItems(c['לחם קבוע']);
-    if (!Object.keys(it).length && c.last) it = c.last.items || {};
+    var raw = String(c['לחם קבוע'] || '').trim(), sp = special(), it = {};
+    if (raw) {
+      var parts = raw.split(';'), pick = parts[0];
+      parts.slice(1).forEach(function (p) { var m = p.match(/^\s*אם הספיישל\s+(.+?)\s*:\s*(.+)$/); if (m && sp && norm(m[1]) === norm(sp)) pick = m[2]; });
+      var t = parseItems(pick);
+      Object.keys(t).forEach(function (k) { var n = norm(k) === 'ספיישל' ? sp : k; if (n) it[n] = (it[n] || 0) + t[k]; });
+    } else it = usual(c);
     var wb = weekBreads(), out = {};
     Object.keys(it).forEach(function (k) { var m = matchBread(k, wb); if (m) out[m] = (out[m] || 0) + it[k]; });
     return out;
+  }
+  function usual(c) {
+    var list = (c.recent && c.recent.length ? c.recent : c.last ? [c.last.items] : []), cnt = {}, best = null;
+    list.forEach(function (x, i) { var k = itemsText(x, ', '); if (!k) return; cnt[k] = (cnt[k] || {n: 0, i: i, items: x}); cnt[k].n++; });
+    Object.keys(cnt).forEach(function (k) { var x = cnt[k]; if (!best || x.n > best.n || (x.n === best.n && x.i < best.i)) best = x; });
+    return best ? best.items : {};
   }
   function matchBread(name, list) {
     list = list || D.menu;
@@ -710,7 +751,7 @@
     if (S.top) { var sb = el.querySelector('.sb'); if (sb) sb.scrollTop = 0; S.top = false; }
   }
   function shHead(t, extra) { return '<div class="sh"><h2>' + t + '</h2>' + (extra || '') + '<button class="ib" data-a="close" aria-label="סגירה">' + I.x + '</button></div>'; }
-  function opts(name, list, val) { return '<div class="opts">' + list.map(function (x) { return '<button class="b' + (x === val ? ' on' : '') + '" data-a="opt" data-f="' + name + '" data-v="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>'; }
+  function opts(name, list, val) { return '<div class="opts">' + list.map(function (x) { var v = x instanceof Array ? x[0] : x, l = x instanceof Array ? x[1] : x; return '<button class="b' + (v === val ? ' on' : '') + '" data-a="opt" data-f="' + name + '" data-v="' + esc(v) + '">' + esc(l) + '</button>'; }).join('') + '</div>'; }
 
   // --- order form ---
   function orderForm(o, c) {
@@ -779,8 +820,8 @@
     var pays = D.payments.filter(function (p) { return p.key === c.key; }).slice(-6).reverse();
     var gifts = (D.gifts || []).filter(function (g) { return g.key === c.key; }).slice(-4).reverse();
     var fact = function (l, v, w) { return v === undefined || v === '' ? '' : '<div' + (w ? ' class="w2"' : '') + '><span>' + l + '</span><b>' + esc(v) + '</b></div>'; };
-    var std = parseItems(e['לחם קבוע']), wb = weekBreads();
-    var stdRows = wb.map(function (m) {
+    var stdRaw = String(e['לחם קבוע'] || ''), std = parseItems(stdRaw.split(';')[0]), wb = weekBreads().concat([{name: 'ספיישל'}]);
+    var stdRows = wb.filter(function (m) { return m.name !== special(); }).map(function (m) {
       var q = std[m.name] || 0;
       return '<div><div class="grow">' + esc(m.name) + '</div><div class="stp"><button data-a="std" data-n="' + esc(m.name) + '" data-d="1">+</button><output>' + q + '</output><button data-a="std" data-n="' + esc(m.name) + '" data-d="-1"' + (q ? '' : ' disabled') + '>−</button></div></div>';
     }).join('');
@@ -798,8 +839,10 @@
       '<div class="f"><label for="caddr">כתובת</label><input class="in" id="caddr" data-e="יישוב / כתובת" value="' + esc(e['יישוב / כתובת']) + '" placeholder="יישוב, רחוב ומספר"></div>' +
       '<div class="f"><label for="cdel">הערת מסירה</label><input class="in" id="cdel" data-e="הערת מסירה" value="' + esc(e['הערת מסירה']) + '" placeholder="למשל: להשאיר ליד הדלת"></div>' +
       '<div class="f"><label for="cnotes">הערות</label><textarea class="in" id="cnotes" data-e="הערות" rows="2">' + esc(e['הערות']) + '</textarea></div>' +
-      '<div class="f"><span class="lb">שמירה לפני פתיחת הדף</span>' + opts('reserve', ['לא', 'שומר תמיד', 'שואל קודם'], e['שמירה קבועה'] || 'לא') +
-      (e['שמירה קבועה'] && e['שמירה קבועה'] !== 'לא' ? '<span class="lb" style="margin-top:6px">הלחם הקבוע</span><div class="bl">' + stdRows + '</div><p class="hint">אם לא בוחרים, נשמר מה שהזמין בפעם הקודמת.</p>' : '') + '</div>' +
+      '<div class="f"><span class="lb">שמירה לפני פתיחת הדף</span>' + opts('reserve', [['לא', 'לא'], ['שומר תמיד', 'בלי לשאול'], ['שואל קודם', 'שואל'], ['שואל בלי ספיישל', 'שואל, בלי ספיישל']], e['שמירה קבועה'] || 'לא') +
+      (REG[e['שמירה קבועה']] ? '<span class="lb" style="margin-top:6px">לחם קבוע</span><div class="bl">' + stdRows + '</div>' +
+        '<p class="hint">' + (stdRaw ? 'שומר: ' + esc(stdRaw) + '. ' : 'ריק = מה שהזמין הכי הרבה ב־6 ההזמנות האחרונות' + (units(usual(c)) ? ' (' + esc(itemsText(usual(c))) + ')' : '') + '. ') +
+        '"ספיישל" = הספיישל של אותו שבוע. לשבוע עם ספיישל מסוים כותבים בגיליון, למשל: 2 כוסמין; אם הספיישל צימוקים אגוזים: 1 כוסמין, 1 צימוקים אגוזים</p>' : '') + '</div>' +
       '<div class="f"><label for="cbd">יום הולדת</label><input class="in" id="cbd" data-e="יום הולדת" value="' + esc(e['יום הולדת']) + '" placeholder="למשל 14.3"></div>' +
       '<div class="facts">' + fact('טלפון', c['טלפון']) + fact('לקוח מאז', c['לקוח מאז'] && dm(c['לקוח מאז']) + '.' + String(c['לקוח מאז']).slice(2, 4)) +
       fact('הזמנות', c['הזמנות']) + fact('לחמים', c['לחמים']) + fact('סה״כ קנה', c['סה״כ ₪'] && nis(c['סה״כ ₪'])) + fact('ממוצע להזמנה', c['ממוצע להזמנה'] && nis(c['ממוצע להזמנה'])) +
@@ -959,10 +1002,16 @@
       var o = wk[c.key];
       return '<button data-a="givePick" data-k="' + esc(c.key) + '"><span>' + esc(c['שם'] || c.key) + '</span><small class="mut">' + esc(o ? 'מזמין השבוע: ' + itemsText(o.items) : (c['טלפון'] || '')) + '</small></button>';
     }).join('');
-    return shHead('לתת ' + esc(s.bread) + ' מהצד') + '<div class="sb">' +
+    var a = asideOrder(), ai = a ? a.items : {};
+    var breads = weekBreads().map(function (m) { return m.name; }).sort(function (x, y) { return (ai[y] ? 1 : 0) - (ai[x] ? 1 : 0); });
+    var froms = Object.keys(ai).filter(function (b) { return ai[b] > 0; }).concat(['כלום, מהמלאי']);
+    return shHead('לתת לחם מהצד') + '<div class="sb">' +
+      '<div class="f"><span class="lb">איזה לחם הוא מקבל</span>' + opts('gbread', breads, s.bread) + '</div>' +
+      '<div class="f"><span class="lb">מה יורד מהצד</span>' + opts('gfrom', froms, s.from) +
+      '<p class="hint">' + (s.from === 'כלום, מהמלאי' ? 'הלחם יוצא מהמלאי הרגיל, ומה שבצד נשאר בצד.' : s.from === s.bread ? 'אחד ' + esc(s.bread) + ' יורד מהצד.' : esc(s.from) + ' אחד יורד מהצד וחוזר למכירה, ו' + esc(s.bread) + ' יוצא מהמלאי.') + '</p></div>' +
       '<input class="in" id="gq" placeholder="חיפוש לקוח" value="' + esc(s.q) + '" autocomplete="off">' +
       '<div class="f"><span class="lb">' + (qq ? 'תוצאות' : 'מזמינים השבוע') + '</span><div class="sug">' + (rows || '<p class="empty" style="border:0">אין</p>') + '</div>' +
-      '<p class="hint">לחיצה על לקוח מעבירה אליו ' + esc(s.bread) + ' אחד מהצד. אם יש לו הזמנה השבוע, הלחם מתווסף אליה (בתשלום).</p></div></div>';
+      '<p class="hint">לחיצה על לקוח נותנת לו ' + esc(s.bread) + ' אחד. אם יש לו הזמנה השבוע, הלחם מתווסף אליה (בתשלום).</p></div></div>';
   }
   function asideCard() {
     var a = asideOrder(), wb = weekBreads();
@@ -970,11 +1019,12 @@
     var rows = wb.map(function (m) {
       var q = a && a.items[m.name] || 0;
       return '<div class="br" style="grid-template-columns:minmax(0,1fr) auto auto"><div class="n">' + esc(m.name) + '</div>' +
-        (q ? '<button class="b s p" data-a="give" data-n="' + esc(m.name) + '">לתת ללקוח</button>' : '<span></span>') +
+        '<span></span>' +
         '<div class="stp"><button data-a="aside" data-n="' + esc(m.name) + '" data-d="1" aria-label="עוד אחד בצד">+</button><output>' + q + '</output>' +
         '<button data-a="aside" data-n="' + esc(m.name) + '" data-d="-1"' + (q ? '' : ' disabled') + ' aria-label="להחזיר למכירה">−</button></div></div>';
     }).join('');
-    return '<div class="card"><div class="ch"><h2>בצד</h2><span class="mut sm">' + (tot ? tot + ' לחמים לא מוצעים בדף' : 'לחמים שאתה שומר לעצמך') + '</span></div>' + rows +
+    return '<div class="card"><div class="ch"><h2>בצד</h2>' + (tot ? '<button class="b s p" data-a="give">לתת ללקוח</button>' : '<span class="mut sm">לחמים שאתה שומר לעצמך</span>') + '</div>' + rows +
+      (tot ? '<p class="note" style="margin-top:8px">' + tot + ' לחמים לא מוצעים בדף.</p>' : '') +
       '<p class="note">מה ששמים בצד יורד מהמלאי בדף. "−" מחזיר למכירה.</p></div>';
   }
   function logGifts(o) {
@@ -1012,10 +1062,18 @@
     },
     mode: function (el) { setSettings({'מצב': el.getAttribute('data-v')}, 'מצב הדף: ' + el.getAttribute('data-v')); },
     reserve: function (el) { var c = custBy(el.getAttribute('data-k')); if (c) { reserveOne(c); render(); toast('נשמר ל' + c['שם']); } },
+    reserveEdit: function (el) { var c = custBy(el.getAttribute('data-k')); if (!c) return; var f = orderForm(null, c); f.items = standing(c); openSheet(f); },
+    asked: function (el, e) { // the link opens the chat; here only remember that he was asked
+      var a = asked(); a[el.getAttribute('data-k')] = 1; ls(askedKey(), JSON.stringify(a));
+      window.open(el.getAttribute('href'), '_blank', 'noopener'); void e; setTimeout(render, 300);
+    },
+    skip: function (el) { var k = el.getAttribute('data-k'), l = skipped().concat([k]); setSettings({'קבועים שדילגו': D.bake + '|' + l.join(',')}, custName(k) + ' לא השבוע'); },
+    unskip: function (el) { var k = el.getAttribute('data-k'), l = skipped().filter(function (x) { return x !== k; }); setSettings({'קבועים שדילגו': D.bake + '|' + l.join(',')}); },
     reserveAll: function () {
       var has = {}; D.orders.forEach(function (o) { has[keyOf(o)] = 1; });
       var n = 0;
-      D.customers.forEach(function (c) { if (c['שמירה קבועה'] === 'שומר תמיד' && !has[c.key] && Object.keys(standing(c)).length) { reserveOne(c); n++; } });
+      var sk = skipped();
+      regulars().forEach(function (c) { if (c['שמירה קבועה'] === 'שומר תמיד' && !has[c.key] && sk.indexOf(c.key) < 0 && units(standing(c))) { reserveOne(c); n++; } });
       render(); toast('נשמרו ' + n + ' הזמנות');
     },
     newOrder: function () { if (D) openSheet(orderForm(null, null)); },
@@ -1032,6 +1090,7 @@
         S.v[k] = v; S.changed[k] = 1; S.dirty = true;
       } else if (S.type === 'cust') { S.edit['שמירה קבועה'] = v === 'לא' ? '' : v; S.dirty = true; }
       else if (S.type === 'gift') S.gtype = v;
+      else if (S.type === 'give') { if (f === 'gbread') { S.bread = v; var ga = asideOrder(); if (ga && ga.items[v]) S.from = v; } else S.from = v; }
       else if (S.type === 'comp') { if (f === 'ctype') S.ctype = v; else if (f === 'cbread') S.cbread = v; }
       else if (S.type === 'plan') {
         var old = S.p.special; S.p.special = v === 'בלי ספיישל' ? '' : v;
@@ -1082,11 +1141,14 @@
       render();
       debounce('aside', syncAside);
     },
-    give: function (el) { openSheet({type: 'give', bread: el.getAttribute('data-n'), q: ''}); },
+    give: function (el) {
+      var a = asideOrder(), first = a ? Object.keys(a.items).filter(function (b) { return a.items[b] > 0; })[0] : '', b = el.getAttribute('data-n') || first;
+      if (!b) return;
+      openSheet({type: 'give', bread: b, from: a && a.items[b] ? b : first || 'כלום, מהמלאי', q: ''});
+    },
     givePick: function (el) {
-      var k = el.getAttribute('data-k'), b = S.bread, a = asideOrder();
-      if (!a || !a.items[b]) return closeSheet();
-      a.items[b]--; if (!a.items[b]) delete a.items[b]; a.units = units(a.items);
+      var k = el.getAttribute('data-k'), b = S.bread, from = S.from, a = asideOrder();
+      if (a && a.items[from]) { a.items[from]--; if (!a.items[from]) delete a.items[from]; a.units = units(a.items); }
       var o = sales().filter(function (x) { return keyOf(x) === k; })[0];
       if (o) { o.items[b] = (o.items[b] || 0) + 1; o.units = units(o.items); o.total = orderTotal(o.items, o.gift); sendOrder(o); }
       else {
@@ -1096,8 +1158,8 @@
         o.items[b] = 1; o.total = orderTotal(o.items);
         D.orders.push(o); sendOrder(o);
       }
-      syncAside();
-      closeSheet(); render(); toast(b + ' עבר ל' + custName(k));
+      if (a && from !== 'כלום, מהמלאי') syncAside();
+      closeSheet(); render(); toast(b + ' עבר ל' + custName(k) + (from !== b && from !== 'כלום, מהמלאי' ? ', ו' + from + ' חזר למכירה' : ''));
     },
     comp: function (el) { var p = onPrev(); openSheet({type: 'comp', key: el.getAttribute('data-k'), ctype: p ? DISCOUNT : 'לחם חינם כפיצוי', cbread: '', amount: '', note: '', bake: payBake(), only: p}); },
     saveComp: function () {
@@ -1160,9 +1222,9 @@
         'שמירה קבועה': c['שמירה קבועה'] || '', 'לחם קבוע': c['לחם קבוע'] || '', 'יום הולדת': c['יום הולדת'] || ''}});
     },
     std: function (el) {
-      var it = parseItems(S.edit['לחם קבוע']), n = el.getAttribute('data-n');
+      var parts = String(S.edit['לחם קבוע'] || '').split(';'), it = parseItems(parts[0]), n = el.getAttribute('data-n');
       it[n] = Math.max(0, (it[n] || 0) + Number(el.getAttribute('data-d'))); if (!it[n]) delete it[n];
-      S.edit['לחם קבוע'] = itemsText(it, ', '); S.dirty = true; renderSheet();
+      parts[0] = itemsText(it, ', '); S.edit['לחם קבוע'] = parts[0] ? parts.join(';') : ''; S.dirty = true; renderSheet();
     },
     saveCust: function () {
       var c = custBy(S.key), f = {};
@@ -1369,4 +1431,6 @@
   }
   document.addEventListener('pointerover', tip);
   document.addEventListener('pointerdown', tip);
+
+  start(); // last, so every var above is set before the first render
 })();
