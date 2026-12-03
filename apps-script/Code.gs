@@ -9,6 +9,7 @@
  *  - POST {type:'draft'} -> סל שהתחיל ולא נשלח, נרשם בלשונית "לא הושלמו" (לא נוגע במלאי).
  *  - לשונית "לקוחות" (CRM): מתעדכנת לבד כל 10 דקות מ"הזמנות" ומ"היסטוריה", ואפשר לרענן מהתפריט 🍞.
  * הוא לא מחזיר אף פעם שמות, טלפונים או הזמנות של אחרים.
+ * אפליקציית הניהול (hashachen.pages.dev/admin) מדברת עם Admin.gs, רק עם המפתח הסודי (adminKey).
  *
  * אחרי הדבקה של גרסה חדשה: מריצים פעם אחת את setup (בוחרים setup למעלה ולוחצים Run),
  * ואז Deploy > Manage deployments > עיפרון > New version > Deploy.
@@ -44,6 +45,7 @@ function doGet(e) {
 function doPost(e) {
   var body;
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return json_({ok: false, error: 'invalid'}); }
+  if (body.admin !== undefined) return json_(admin_(body)); // the manager app (Admin.gs), only with the secret key
   if (body.website) return json_({ok: true}); // honeypot: bots fill hidden fields
   if (body.type === 'draft') return json_(saveDraft_(body));
   return json_(placeOrder_(body));
@@ -317,6 +319,7 @@ function setup() {
   var T = setupWeeklyMenu_();
   ensureColumns_(ss.getSheetByName(SH.orders), ['מכשיר', 'מזהה', 'ביקור', 'הגיע מ']);
   setupCustomers_();
+  setupAdmin_();
 
   // "הגדרות": rows for the closed-page popup texts, added once with a default text
   var st = ss.getSheetByName(SH.settings);
@@ -436,7 +439,7 @@ var HIST_HEAD = ['תאריך', 'שם', 'טלפון', 'לחמים', 'יחידות
 var CRM_CALC = ['טלפון', 'שם', 'שמות נוספים', 'סטטוס', 'הזמנות', 'לחמים', 'סה״כ ₪', 'ממוצע להזמנה', 'לקוח מאז',
   'הזמנה אחרונה', 'שעת הזמנה אחרונה', 'ימים מאז', 'כל כמה שבועות', 'מועדף 1', 'מועדף 2', 'מועדף 3',
   'איסוף או חלוקה', 'פרוסה', 'תשלום מועדף', 'מכשיר', 'הגיע מ', 'פינוקים', 'שווי פינוקים ₪', 'פינוק אחרון', 'מזהה'];
-var CRM_MANUAL = ['הערות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו'];
+var CRM_MANUAL = ['הערות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו', 'הערת מסירה', 'שמירה קבועה', 'לחם קבוע'];
 var NOT_CUSTOMER = 'לא לקוח';
 // the starting rules, from the merge we agreed on in the analysis. Added once, editable in "איחוד לקוחות".
 var DEFAULT_ALIASES = [
@@ -483,7 +486,7 @@ var DEFAULT_ALIASES = [
   ['אריאל', '0528134504', 'אריאל עמרני (הזמנה גדולה עוברת לאריאל ועדן)'],
   ['אורי כוסמין', '0525405691', 'אורי פולק'], ['אורי', '0525405691', 'אורי פולק'],
   ['יעל', '0506271029', 'יעל מורג'], ['עינת', '0544444539', 'עינת צור'], ['יובל', '0523465526', 'יובל באומהורן'],
-  ['שכן', NOT_CUSTOMER, 'למחוק'], ['נחמן זיתים', NOT_CUSTOMER, 'למחוק'], ['עירית זרעים', NOT_CUSTOMER, 'למחוק'],
+  ['בצד', NOT_CUSTOMER, 'לחמים ששמת בצד באפליקציה'], ['שכן', NOT_CUSTOMER, 'למחוק'], ['נחמן זיתים', NOT_CUSTOMER, 'למחוק'], ['עירית זרעים', NOT_CUSTOMER, 'למחוק'],
   ['דוכס', '0549169328', 'משפחת דורון'], ['בומבס', '0504334548', 'נושי ונעם'], ['אוריס', '0507994615', 'אורי סלוטקי'],
   ['עופר', '0542107744', 'מאיה מתתיהו'], ['מלמל', '0523662377', 'כרמל ויהונתן'], ['לחם איטלקי מלמל', '0523662377', 'כרמל ויהונתן']
 ];
@@ -495,7 +498,8 @@ var BREAD_KEYS = [['תאנים', 'תאנים ופרג'], ['פרג', 'אגוזי 
   ['איטלקי', 'איטלקי'], ['חלפיניו', 'חלפיניו גאודה'], ['חצי חצי', 'צימוקים אגוזים'], ['צימוקים', 'צימוקים אגוזים'],
   ['בצל', 'בצל מקורמל'], ['פולנטה', 'פולנטה פלפל שחור'], ['באגט', 'באגט'], ['בייגל', 'בייגל'], ['פרעצל', 'פרעצל'],
   ['100% מלא', 'מלא']];
-var ORDER_COLS = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור', 'מכשיר', 'מזהה', 'ביקור', 'הגיע מ'];
+var ROW_KEYS_ = {}, LAST_ITEMS_ = {}, RECENT_ITEMS_ = {}, NAME_KEYS_ = {}; // filled by computeCustomers_
+var ORDER_COLS = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור', 'מכשיר', 'מזהה', 'ביקור', 'הגיע מ', 'פינוק'];
 
 // a name you type in "לקוחות" is kept: it is saved here (by customer) and wins over the calculated name.
 // Clearing the cell goes back to the calculated name.
@@ -557,6 +561,7 @@ function setupCustomers_() {
   var missing = DEFAULT_ALIASES.filter(function (d) { return haveA.indexOf(norm_(d[0])) < 0; });
   if (missing.length) al.getRange(al.getLastRow() + 1, 1, missing.length, 3).setValues(missing);
   var sh = ss.getSheetByName(SH.customers);
+  if (sh) ensureColumns_(sh, CRM_MANUAL); // your own columns added in later versions go at the end
   if (sh) { // columns that changed name or were dropped
     var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0].map(function (x) { return String(x).trim(); });
     if (h.indexOf('תשלום') >= 0 && h.indexOf('תשלום מועדף') < 0) sh.getRange(1, h.indexOf('תשלום') + 1).setValue('תשלום מועדף');
@@ -742,7 +747,7 @@ function computeCustomers_() {
   var od = ss.getSheetByName(SH.orders).getDataRange().getDisplayValues();
   var oh = (od[0] || []).map(function (h) { return String(h).trim(); });
   var oc = function (n) { return oh.indexOf(n); };
-  od.slice(1).forEach(function (r) {
+  od.slice(1).forEach(function (r, i) {
     var name = r[oc('שם')], phone = r[oc('טלפון')];
     if (!name && !phone) return;
     var t = ymd_(r[oc('זמן')]), bake = ymd_(r[oc('תאריך אפייה')]);
@@ -753,7 +758,7 @@ function computeCustomers_() {
       if (q > 0) { var b = breadName_(h); items[b] = (items[b] || 0) + q; }
     });
     var pick = function (n) { return oc(n) >= 0 ? r[oc(n)] : ''; };
-    recs.push({day: bake.day || t.day, when: t.day || bake.day, time: t.time, name: name, phone: phone, items: items,
+    recs.push({id: pick('מזהה'), row: i + 2, day: bake.day || t.day, when: t.day || bake.day, time: t.time, name: name, phone: phone, items: items,
       total: Number(String(pick('סה״כ ₪')).replace(/[^\d.]/g, '')) || 0, delivery: pick('איסוף או חלוקה'),
       slice: pick('פרוסה'), pay: pick('תשלום'), device: device_(pick('מכשיר')), src: pick('הגיע מ')});
   });
@@ -864,6 +869,27 @@ function computeCustomers_() {
       var u = 0; Object.keys(o.items).forEach(function (b) { u += o.items[b]; });
       if (u > r[1]) o.key = follow(to);
     });
+  });
+
+  // for the manager app: the customer of each order, the last order of each customer, and known names
+  ROW_KEYS_ = {}; LAST_ITEMS_ = {}; RECENT_ITEMS_ = {}; NAME_KEYS_ = full;
+  var lastWhen = {};
+  recs.forEach(function (o) {
+    if (!o.key || o.key === NOT_CUSTOMER || o.gift) return;
+    if (o.id && !ROW_KEYS_[o.id]) ROW_KEYS_[o.id] = o.key;
+    if (o.row && !ROW_KEYS_['#' + o.row]) ROW_KEYS_['#' + o.row] = o.key;
+    if (o.share || !Object.keys(o.items).length) return;
+    var w = (o.when || '') + ' ' + (o.time || '');
+    (RECENT_ITEMS_[o.key] = RECENT_ITEMS_[o.key] || []).push({w: w, items: o.items});
+    if (!lastWhen[o.key] || w >= lastWhen[o.key]) {
+      lastWhen[o.key] = w;
+      LAST_ITEMS_[o.key] = {day: o.day, items: o.items, delivery: o.delivery || '', slice: o.slice || '', pay: o.pay || ''};
+    }
+  });
+
+  // the last 6 orders of each customer, newest first (the app suggests what a regular usually takes)
+  Object.keys(RECENT_ITEMS_).forEach(function (k) {
+    RECENT_ITEMS_[k] = RECENT_ITEMS_[k].sort(function (a, b) { return a.w < b.w ? 1 : a.w > b.w ? -1 : 0; }).slice(0, 6).map(function (x) { return x.items; });
   });
 
   // ----- add it up -----
