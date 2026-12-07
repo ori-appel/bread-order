@@ -1,0 +1,90 @@
+# מעלה את Code.gs ו־Admin.gs ל־Apps Script אחרי כל מיזוג ל־main,
+# ויוצר גרסה חדשה באותה פריסה (הכתובת של ה־Web app לא משתנה).
+#
+# הגדרה חד־פעמית ב־GitHub (Settings > Secrets and variables > Actions):
+#   Secret   CLASPRC_JSON    התוכן של הקובץ ~/.clasprc.json אחרי `clasp login`
+#   Variable APPS_SCRIPT_ID  מזהה הסקריפט (Apps Script > Project Settings > Script ID)
+# מזהה הפריסה נלקח מ־config.js (הכתובת .../macros/s/<מזהה>/exec).
+#
+# שימו לב: שינוי שנעשה ישירות בעורך Apps Script יידרס במיזוג הבא.
+
+name: Deploy Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps-script/**'
+      - 'config.js'
+      - '.github/workflows/deploy-apps-script.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-apps-script
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install clasp
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Check setup
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ vars.APPS_SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
+            echo "::error::Missing CLASPRC_JSON secret or APPS_SCRIPT_ID variable. See the comment at the top of this file."
+            exit 1
+          fi
+
+      - name: Write credentials
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+
+      - name: Pull live project (keeps appsscript.json and any other live files)
+        env:
+          SCRIPT_ID: ${{ vars.APPS_SCRIPT_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/gas"
+          cd "$RUNNER_TEMP/gas"
+          printf '{"scriptId":"%s","rootDir":".","fileExtension":"gs"}' "$SCRIPT_ID" > .clasp.json
+          clasp pull
+          echo "Live files:"; ls -la
+
+      - name: Copy repo files over the live ones
+        run: |
+          cp apps-script/Code.gs apps-script/Admin.gs "$RUNNER_TEMP/gas/"
+
+      - name: Push code
+        working-directory: ${{ runner.temp }}/gas
+        run: clasp push --force
+
+      - name: New version on the existing deployment
+        working-directory: ${{ runner.temp }}/gas
+        run: |
+          DEPLOYMENT_ID=$(grep -oE 'macros/s/[A-Za-z0-9_-]+/exec' "$GITHUB_WORKSPACE/config.js" | head -1 | sed -E 's#macros/s/([^/]+)/exec#\1#')
+          if [ -z "$DEPLOYMENT_ID" ]; then
+            echo "::error::Could not read the deployment ID from config.js"; exit 1
+          fi
+          clasp deploy -i "$DEPLOYMENT_ID" -d "GitHub ${GITHUB_SHA::7}: $(git -C "$GITHUB_WORKSPACE" log -1 --format=%s | cut -c1-80)"
+          clasp deployments
+
+      - name: Remove credentials
+        if: always()
+        run: rm -f "$HOME/.clasprc.json"
