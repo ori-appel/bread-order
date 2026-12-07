@@ -1,9 +1,9 @@
 # מעלה את Code.gs ו־Admin.gs ל־Apps Script אחרי כל מיזוג ל־main,
 # ויוצר גרסה חדשה באותה פריסה (הכתובת של ה־Web app לא משתנה).
 #
+# מזהה הסקריפט (Apps Script > Project Settings > Script ID) כתוב למטה ב־SCRIPT_ID.
 # הגדרה חד־פעמית ב־GitHub (Settings > Secrets and variables > Actions):
 #   Secret   CLASPRC_JSON    התוכן של הקובץ ~/.clasprc.json אחרי `clasp login`
-#   Variable APPS_SCRIPT_ID  מזהה הסקריפט (Apps Script > Project Settings > Script ID)
 # מזהה הפריסה נלקח מ־config.js (הכתובת .../macros/s/<מזהה>/exec).
 #
 # שימו לב: שינוי שנעשה ישירות בעורך Apps Script יידרס במיזוג הבא.
@@ -26,6 +26,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  SCRIPT_ID: 1spQkebJNMplGTQgAQ-Pqv_u9aOWNvyeabXpbRp_cUDg--S1FbTdX9q-a
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -43,10 +46,9 @@ jobs:
       - name: Check setup
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
-          SCRIPT_ID: ${{ vars.APPS_SCRIPT_ID }}
         run: |
-          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
-            echo "::error::Missing CLASPRC_JSON secret or APPS_SCRIPT_ID variable. See the comment at the top of this file."
+          if [ -z "$CLASPRC_JSON" ]; then
+            echo "::error::Missing CLASPRC_JSON secret. See the comment at the top of this file."
             exit 1
           fi
 
@@ -59,7 +61,6 @@ jobs:
 
       - name: Pull live project (keeps appsscript.json and any other live files)
         env:
-          SCRIPT_ID: ${{ vars.APPS_SCRIPT_ID }}
         run: |
           mkdir -p "$RUNNER_TEMP/gas"
           cd "$RUNNER_TEMP/gas"
