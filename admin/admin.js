@@ -514,11 +514,14 @@
   }
   function groupsSummary(list) {
     var g = {};
-    list.forEach(function (o) { var k = o.delivery || 'לא צוין'; var x = g[k] || (g[k] = {n: 0, u: 0}); x.n++; x.u += units(o.items); });
+    list.forEach(function (o) { var k = o.delivery || NODEL; var x = g[k] || (g[k] = {n: 0, u: 0}); x.n++; x.u += units(o.items); });
     var ks = Object.keys(g);
     return ks.length ? ks.map(function (k) { return '<div class="row"><div class="grow"><b>' + esc(k) + '</b></div><span class="num">' + g[k].n + ' הזמנות · ' + g[k].u + ' לחמים</span></div>'; }).join('') : '<p class="empty">אין הזמנות.</p>';
   }
   function who(o) { return custName(keyOf(o), o.name) || o.phone || 'בלי שם'; }
+  var NODEL = 'לא צוינה החלוקה';
+  // a bag per bread goes without saying. A bag with a handle from 3 breads, one for every 5.
+  function handles(o) { var n = units(o.items); return n >= 3 ? Math.ceil(n / 5) : 0; }
   function vPack() {
     var by = sub.pack || 'name', list = bakeOrders();
     var seg = '<div class="seg" style="margin-bottom:12px;max-width:320px">' + [['name', 'לפי שם'], ['bread', 'לפי לחם']].map(function (x) {
@@ -539,21 +542,25 @@
       return seg + '<div class="card"><div class="pklist">' + (html2 || '<p class="empty">אין הזמנות לאריזה.</p>') + '</div></div>';
     }
     var groups = {};
-    list.forEach(function (o) { (groups[o.delivery || 'לא צוין'] = groups[o.delivery || 'לא צוין'] || []).push(o); });
+    list.forEach(function (o) { (groups[o.delivery || NODEL] = groups[o.delivery || NODEL] || []).push(o); });
     var order = (D.delivery || []).concat(Object.keys(groups).filter(function (k) { return (D.delivery || []).indexOf(k) < 0; }));
     var html = order.filter(function (k) { return groups[k]; }).map(function (k) {
       var l = groups[k].sort(function (a, b) { return who(a).localeCompare(who(b), 'he'); });
       var u = l.reduce(function (s, o) { return s + units(o.items); }, 0);
-      return '<div class="grp"><span>' + esc(k) + '</span><span>' + l.length + ' שקיות · ' + u + ' לחמים</span></div>' + l.map(function (o) {
-        var c = custBy(keyOf(o));
+      var h = l.reduce(function (s, o) { return s + handles(o); }, 0);
+      return '<div class="grp"><span>' + esc(k) + '</span><span>' + l.length + ' הזמנות · ' + u + ' לחמים' + (h ? ' · ' + h + ' עם ידית' : '') + '</span></div>' + l.map(function (o) {
+        var c = custBy(keyOf(o)), hb = handles(o);
         var note = [o.notes, c && c['הערת מסירה']].filter(Boolean).join(' · ');
         var gift = o.gift && Object.keys(o.gift).length ? '<span class="tag a">🎁 ' + esc(itemsText(o.gift)) + '</span>' : '';
         return '<div class="pk"><div class="nm"><b>' + esc(who(o)) + '</b>' + (o.slice === 'לפרוס' ? '<span class="tag a">לפרוס</span>' : o.slice ? '<span class="tag">לא לפרוס</span>' : '') + gift +
+          (hb ? '<span class="tag">' + (hb > 1 ? hb + ' שקיות עם ידית' : 'שקית עם ידית') + '</span>' : '') +
           (c && c['יישוב / כתובת'] ? '<span class="sm mut">' + esc(c['יישוב / כתובת']) + '</span>' : '') + '</div>' +
           '<div class="it">' + esc(itemsText(o.items)) + '</div>' + (note ? '<div class="nt">' + esc(note) + '</div>' : '') + '</div>';
       }).join('');
     }).join('');
-    return seg + '<div class="card"><div class="pklist">' + (html || '<p class="empty">אין הזמנות לאריזה.</p>') + '</div></div>';
+    var allH = list.reduce(function (s, o) { return s + handles(o); }, 0);
+    return seg + (allH ? '<p class="note" style="margin:0 0 10px">צריך <b>' + (allH > 1 ? allH + ' שקיות עם ידית' : 'שקית אחת עם ידית') + '</b> (לכל הזמנה של 3 לחמים ומעלה, אחת לכל 5).</p>' : '') +
+      '<div class="card"><div class="pklist">' + (html || '<p class="empty">אין הזמנות לאריזה.</p>') + '</div></div>';
   }
   function countOf(list, b) { return list.reduce(function (s, o) { return s + (o.items[b] || 0); }, 0); }
 
@@ -581,7 +588,7 @@
         '<small>' + esc([c['מועדף 1'] && c['מועדף 1'].replace(/\s*\(.*\)/, ''), ago(c['ימים מאז']), c['יישוב / כתובת']].filter(Boolean).join(' · ')) + '</small></div>' +
         (b > 0.004 ? '<span class="tag r">חייב ' + nis(b) + '</span>' : b < -0.004 ? '<span class="tag g">זכות ' + nis(-b) + '</span>' : '') + '</button>';
     }).join('');
-    return '<div class="bar"><h1>לקוחות</h1><input class="search" id="q" type="search" placeholder="חיפוש שם או טלפון" value="' + esc(sub.q || '') + '" autocomplete="off"></div>' +
+    return '<div class="bar"><h1>לקוחות</h1><span class="sx"><input class="search" id="q" type="search" placeholder="חיפוש שם או טלפון" value="' + esc(sub.q || '') + '" autocomplete="off">' + (sub.q ? '<button class="clr" data-a="clearQ" aria-label="ניקוי החיפוש">' + I.x + '</button>' : '') + '</span></div>' +
       '<div class="chips" style="margin-bottom:12px">' + chips + '</div><div class="card" id="plist">' + (rows || '<p class="empty">לא נמצא.</p>') + '</div>';
   }
 
@@ -849,6 +856,8 @@
       (thisWeek.length ? '<div class="bl">' + thisWeek.map(function (o) { return '<div><div class="grow"><b>השבוע: ' + esc(itemsText(o.items)) + '</b><small>' + esc([o.delivery, o.slice, o.pay].filter(Boolean).join(' · ')) + '</small></div><button class="link" data-a="editOrder" data-id="' + esc(o.id) + '">עריכה</button></div>'; }).join('') + '</div>'
         : '<button class="b p" data-a="orderFor" data-k="' + esc(c.key) + '">' + I.plus + ' הזמנה לאפייה הזאת</button>') +
       '<div class="f"><label for="cname">שם</label><input class="in" id="cname" data-e="שם" value="' + esc(e['שם']) + '"></div>' +
+      '<div class="f"><label for="cphone">טלפון</label><input class="in" id="cphone" data-e="טלפון" type="tel" inputmode="tel" dir="ltr" style="text-align:right" value="' + esc(e['טלפון']) + '" placeholder="05X-XXXXXXX">' +
+        (e['טלפון'] && !phone9(e['טלפון']) ? '<p class="warnt">זה לא נראה כמו מספר נייד</p>' : '<p class="hint">הזמנות עם המספר הזה יתחברו ללקוח הזה.</p>') + '</div>' +
       '<div class="f"><label for="caddr">כתובת</label><input class="in" id="caddr" data-e="יישוב / כתובת" value="' + esc(e['יישוב / כתובת']) + '" placeholder="יישוב, רחוב ומספר"></div>' +
       '<div class="f"><label for="cdel">הערת מסירה</label><input class="in" id="cdel" data-e="הערת מסירה" value="' + esc(e['הערת מסירה']) + '" placeholder="למשל: להשאיר ליד הדלת"></div>' +
       '<div class="f"><label for="cnotes">הערות</label><textarea class="in" id="cnotes" data-e="הערות" rows="2">' + esc(e['הערות']) + '</textarea></div>' +
@@ -1108,6 +1117,7 @@
     },
     giftq: function (el) { var n = el.getAttribute('data-n'), g = (S.gift[n] || 0) + 1; S.gift[n] = g > (S.items[n] || 0) ? 0 : g; renderSheet(); },
     none: function () {},
+    clearQ: function () { sub.q = ''; render(); var q = document.getElementById('q'); if (q) q.focus(); },
     opt: function (el) {
       var f = el.getAttribute('data-f'), v = el.getAttribute('data-v');
       if (S.type === 'settings') {
@@ -1244,7 +1254,7 @@
     // customers
     cust: function (el) {
       var c = custBy(el.getAttribute('data-k')) || {};
-      openSheet({type: 'cust', key: el.getAttribute('data-k'), dirty: false, edit: {'שם': c['שם'] || '', 'יישוב / כתובת': c['יישוב / כתובת'] || '', 'הערת מסירה': c['הערת מסירה'] || '', 'הערות': c['הערות'] || '',
+      openSheet({type: 'cust', key: el.getAttribute('data-k'), dirty: false, edit: {'שם': c['שם'] || '', 'טלפון': c['טלפון'] || '', 'יישוב / כתובת': c['יישוב / כתובת'] || '', 'הערת מסירה': c['הערת מסירה'] || '', 'הערות': c['הערות'] || '',
         'שמירה קבועה': c['שמירה קבועה'] || '', 'לחם קבוע': c['לחם קבוע'] || '', 'יום הולדת': c['יום הולדת'] || ''}});
     },
     std: function (el) {
@@ -1255,6 +1265,12 @@
     saveCust: function () {
       var c = custBy(S.key), f = {};
       Object.keys(S.edit).forEach(function (k) { if (!c || String(c[k] || '') !== String(S.edit[k])) f[k] = S.edit[k]; });
+      if (f['טלפון']) {
+        var p9 = phone9(f['טלפון']);
+        if (!p9) { toast('הטלפון לא נראה כמו מספר נייד'); return; }
+        f['טלפון'] = S.edit['טלפון'] = '0' + p9.slice(0, 2) + '-' + p9.slice(2);
+        if (c && phone9(c['טלפון']) === p9) delete f['טלפון'];
+      }
       if (!c) { c = {key: S.key}; D.customers.push(c); }
       Object.keys(f).forEach(function (k) { c[k] = f[k]; });
       if (Object.keys(f).length) send({act: 'customer', key: S.key, fields: f});
