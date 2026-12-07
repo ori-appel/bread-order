@@ -229,6 +229,7 @@ function adminLoad_() {
     var o = {};
     ch.forEach(function (h, j) { if (h && r[j] !== '') o[h] = r[j]; });
     o.key = r[ch.indexOf('מזהה')];
+    if (o['טלפון עדכני']) o['טלפון'] = o['טלפון עדכני'];
     o.last = LAST_ITEMS_[o.key] || null;
     if (o['שמירה קבועה']) o.recent = RECENT_ITEMS_[o.key] || [];
     return o;
@@ -444,10 +445,25 @@ function admCustomer_(b) {
     if (f['שם']) sh.getRange(r, head.indexOf('שם') + 1).setValue(safe_(clean_(f['שם'], 60)));
   }
   Object.keys(f).forEach(function (k) {
-    if (k === 'שם' || CRM_MANUAL.indexOf(k) < 0) return;
+    if (k === 'שם' || k === 'טלפון' || CRM_MANUAL.indexOf(k) < 0) return;
     sh.getRange(r, head.indexOf(k) + 1).setValue(safe_(clean_(f[k], 500)));
   });
+  if (f['טלפון'] !== undefined) setPhone_(sh, head, r, key, clean_(f['טלפון'], 20));
   return {ok: true};
+}
+
+// a new or added phone: kept in "טלפון עדכני" (the calculated "טלפון" is rebuilt from orders),
+// and a row in "איחוד לקוחות" so orders from that number join this customer
+function setPhone_(sh, head, r, key, ph) {
+  var p9 = phone9_(ph);
+  if (ph && !p9) return;
+  var show = p9 ? '0' + p9.slice(0, 2) + '-' + p9.slice(2) : '';
+  sh.getRange(r, head.indexOf('טלפון עדכני') + 1).setNumberFormat('@').setValue(p9 === key ? '' : show);
+  if (!p9 || p9 === key) return;
+  var to = /^\d{9}$/.test(key) ? '0' + key : key.replace(/^שם:/, '');
+  var as = ss_().getSheetByName(SH.aliases), from = '0' + p9;
+  var at = findCol_(as, 1, from) || as.getLastRow() + 1;
+  as.getRange(at, 1, 1, 3).setNumberFormat('@').setValues([[from, to, 'טלפון שעודכן באפליקציה ' + Utilities.formatDate(new Date(), TZ, 'd.M')]]);
 }
 
 function admGift_(b) {
