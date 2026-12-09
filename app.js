@@ -28,6 +28,10 @@
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
   var breads = function () { return (S && S.breads) || []; };
   var qty = function (b) { return q[b.name] || 0; };
+  // most of one bread a customer can put in one order: the stock, and the "מקסימום מכל לחם בהזמנה" setting (0 = no limit)
+  var maxEach = function () { var m = S && S.maxEach; return m == null ? 3 : m; };
+  var cap = function (b) { var m = maxEach(); return m > 0 ? Math.min(b.left, m) : b.left; };
+  var atMax = function (b) { var m = maxEach(); return m > 0 && qty(b) >= m && b.left > m; }; // stopped by the limit, not by the stock
   var tot = function () { var n = 0, t = 0; breads().forEach(function (b) { n += qty(b); t += qty(b) * b.price; }); return {n: n, t: t}; };
   var canOrder = function () { return S && S.open && !S.cached && view === 'form'; };
 
@@ -63,7 +67,7 @@
   }
   function apply(d) {
     S = d; skew = d.now ? d.now - Date.now() : 0;
-    breads().forEach(function (b) { if (qty(b) > b.left) q[b.name] = b.left; });
+    breads().forEach(function (b) { if (qty(b) > cap(b)) q[b.name] = cap(b); });
     clearTimeout(openT);
     var nowS = Date.now() + skew;
     if (!S.open && S.opensAt && S.opensAt > nowS) {
@@ -80,7 +84,8 @@
     if (!canOrder()) return '';
     if (b.left <= 0 && !qty(b)) return '<span class="so">אזל השבוע</span>';
     if (!qty(b)) return '<button type="button" class="add" data-a="+" data-b="' + i + '" aria-label="הוספת ' + esc(b.full) + '"><span class="pl" aria-hidden="true">+</span><span class="t">הוספה</span></button>';
-    return '<div class="stp"><button type="button" data-a="+" data-b="' + i + '" aria-label="עוד ' + esc(b.full) + '"' + (qty(b) < b.left ? '' : ' disabled') + '>+</button><output aria-live="polite">' + qty(b) + '</output><button type="button" data-a="-" data-b="' + i + '" aria-label="פחות ' + esc(b.full) + '">−</button></div>';
+    return '<div class="stp"><button type="button" data-a="+" data-b="' + i + '" aria-label="עוד ' + esc(b.full) + '"' + (qty(b) < cap(b) ? '' : ' disabled') + '>+</button><output aria-live="polite">' + qty(b) + '</output><button type="button" data-a="-" data-b="' + i + '" aria-label="פחות ' + esc(b.full) + '">−</button></div>' +
+      (atMax(b) ? '<span class="mx">עד ' + maxEach() + ' מכל לחם</span>' : '');
   }
   // "kafri" -> img/kafri.jpg + img/kafri-big.jpg (prepared sizes)
   // "rye.jpg" -> img/rye.jpg for both (a photo uploaded as is); a full https link is used as is
@@ -226,7 +231,7 @@
   function bump(i, a) {
     var b = breads()[i];
     if (!b) return;
-    if (a === '+' && qty(b) < b.left) q[b.name] = qty(b) + 1;
+    if (a === '+' && qty(b) < cap(b)) q[b.name] = qty(b) + 1;
     if (a === '-' && qty(b) > 0) q[b.name] = qty(b) - 1;
   }
   app.addEventListener('click', function (e) {
@@ -281,6 +286,7 @@
       if (res.ok) return done(res.total);
       busy = false;
       if (res.error === 'stock') { if (res.state) apply(res.state); flash('חלק מהלחמים אזלו בזמן שמילאת. עדכנתי את הכמויות, בדקו ולחצו שוב.'); render(); return; }
+      if (res.error === 'max') { if (res.state) apply(res.state); flash('אפשר להזמין עד ' + (res.max || maxEach()) + ' מכל לחם בהזמנה. עדכנתי את הכמויות, בדקו ולחצו שוב.'); render(); return; }
       if (res.error === 'closed') { flash('ההזמנות נסגרו לפני שההזמנה נשלחה.'); render(); return; }
       if (res.error === 'invalid') { flash(res.message || 'משהו חסר בהזמנה.'); render(); return; }
       flash('יש עומס רגעי. נסו ללחוץ שוב בעוד כמה שניות.'); render();

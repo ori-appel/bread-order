@@ -25,7 +25,10 @@ var PAY = ['מזומן', 'ביט', 'פייבוקס', 'טרם החלטתי'];
 var DEVICES = ['טלפון', 'מחשב'];
 var VISITS = ['ראשון', 'חוזר'];
 var DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
-var CACHE_KEY = 'state-v4';
+var CACHE_KEY = 'state-v5';
+// customers can order at most this many of each bread in one order (the manager app is not limited).
+// Editable in "הגדרות"; an empty cell means no limit, a missing row means the default.
+var MAX_EACH_KEY = 'מקסימום מכל לחם בהזמנה', MAX_EACH_DEFAULT = 3;
 // the popup texts when the page is closed, editable in "הגדרות". First line is the title.
 // {פתיחה} becomes the opening time, {אפייה} the bake day.
 var MSGS = [
@@ -63,12 +66,14 @@ function placeOrder_(body) {
     if (!st.open) return {ok: false, error: 'closed', state: publicState_(st)};
     var byName = {};
     st.breads.forEach(function (b) { byName[b.name] = b; });
-    var short = [], total = 0;
+    var short = [], over = [], total = 0;
     Object.keys(o.items).forEach(function (name) {
       var b = byName[name];
+      if (st.maxEach && o.items[name] > st.maxEach) { over.push(name); return; }
       if (!b || o.items[name] > b.left) { short.push(name); return; }
       total += o.items[name] * b.price;
     });
+    if (over.length) return {ok: false, error: 'max', max: st.maxEach, state: publicState_(st)};
     if (short.length) {
       saveDraft_({sid: o.sid, name: o.name, phone: o.phone, device: o.device, items: o.items, reason: 'אזל בזמן ההזמנה: ' + short.join(', ')}, true);
       return {ok: false, error: 'stock', short: short, state: publicState_(st)};
@@ -242,7 +247,7 @@ function state_() {
     bakeDate: bakeDate, bakeLabel: label_(bakeDate),
     opensAt: opens ? opens.getTime() : null, opensLabel: opens ? whenLabel_(opens) : '',
     closesAt: closes ? closes.getTime() : null,
-    breads: breads,
+    breads: breads, maxEach: maxEach_(set),
     bit: set['מספר ביט'] || '', bitLink: set['קישור ביט'] || '', paybox: set['קישור פייבוקס'] || '',
     whatsapp: set['וואטסאפ'] || '', notice: set['הודעה בדף'] || '',
     msgBefore: set[MSGS[0][0]] || '', msgClosed: set[MSGS[1][0]] || '', msgSoldOut: set[MSGS[2][0]] || ''
@@ -252,7 +257,7 @@ function state_() {
 function publicState_(st) {
   st = st || state_();
   return {ok: true, open: st.open, soldOut: st.soldOut, bakeDate: st.bakeDate, bakeLabel: st.bakeLabel,
-    opensAt: st.opensAt, opensLabel: st.opensLabel, closesAt: st.closesAt, breads: st.breads,
+    opensAt: st.opensAt, opensLabel: st.opensLabel, closesAt: st.closesAt, breads: st.breads, maxEach: st.maxEach,
     bit: st.bit, bitLink: st.bitLink, paybox: st.paybox, whatsapp: st.whatsapp, notice: st.notice,
     msgBefore: st.msgBefore, msgClosed: st.msgClosed, msgSoldOut: st.msgSoldOut, now: Date.now()};
 }
@@ -263,6 +268,11 @@ function settings_() {
     if (r[0]) set[r[0].trim()] = String(r[1]).trim();
   });
   return set;
+}
+function maxEach_(set) {
+  if (!(MAX_EACH_KEY in set)) return MAX_EACH_DEFAULT;
+  var n = Math.floor(Number(set[MAX_EACH_KEY]));
+  return n > 0 ? n : 0; // 0 = no limit
 }
 function bakeDate_() { return settings_()['תאריך אפייה'] || ''; }
 
@@ -330,6 +340,11 @@ function setup() {
     st.getRange(r, 1, 1, 2).setValues([[m[0], m[1]]]);
     st.getRange(r, 2).setWrap(true).setNote('השורה הראשונה היא הכותרת בפופאפ. אפשר לכתוב {פתיחה} או {אפייה}. Alt+Enter לשורה חדשה.');
   });
+  if (have.indexOf(MAX_EACH_KEY) < 0) {
+    var mr = st.getLastRow() + 1;
+    st.getRange(mr, 1, 1, 2).setValues([[MAX_EACH_KEY, MAX_EACH_DEFAULT]]);
+    st.getRange(mr, 2).setNote('כמה לחמים מכל סוג לקוח יכול להזמין בהזמנה אחת בדף ההזמנות. תא ריק = בלי הגבלה. אפליקציית הניהול לא מוגבלת.');
+  }
 
   // "לפי לחם": per bread, how many were planned, ordered on the site, reserved by hand, and what is left
   var sh = ss.getSheetByName(SH.byBread) || ss.insertSheet(SH.byBread, 1);
