@@ -23,6 +23,7 @@
   var newSid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
   var sid = newSid(), sentDraft = '';
   var errs = {}, notesOpen = false, view = 'form', busy = false, last = null, flashMsg = '', flashT = 0, openT = 0;
+  var fix = null; // the "sold out just before you sent" popup: {short: [{name, full, had}], startQ}
   try { var saved = JSON.parse(localStorage.getItem('bread-me') || '{}'); form.name = saved.name || ''; form.phone = saved.phone || ''; } catch (e) {}
 
   var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
@@ -38,7 +39,7 @@
   // ---------- data ----------
   function demoState() {
     var now = Date.now(), dm = (location.search.match(/demo=(\w+)/) || [])[1];
-    if (dm) setTimeout(function () { S.open = false; S.soldOut = dm === 'soldout'; if (dm === 'before') { S.opensAt = Date.now() + 864e5; S.opensLabel = 'ביום חמישי ב־20:00'; } render(); }, 0);
+    if (dm && dm !== 'stock') setTimeout(function () { S.open = false; S.soldOut = dm === 'soldout'; if (dm === 'before') { S.opensAt = Date.now() + 864e5; S.opensLabel = 'ביום חמישי ב־20:00'; } render(); }, 0);
     return {ok: true, open: true, soldOut: false, bakeDate: '2026-12-07', bakeLabel: 'יום שני 7.12', opensAt: now - 1, opensLabel: '', now: now,
       bit: '', bitLink: 'https://www.bitpay.co.il/app/me/demo', paybox: '', whatsapp: '', notice: '',
       breads: [
@@ -65,18 +66,31 @@
       if (c && c.d && Date.now() - c.t < 7 * 864e5) { S = c.d; S.cached = true; skew = 0; }
     } catch (e) {}
   }
+  // returns the breads that had to be taken out of (or lowered in) the cart because they ran out
   function apply(d) {
     S = d; skew = d.now ? d.now - Date.now() : 0;
-    breads().forEach(function (b) { if (qty(b) > cap(b)) q[b.name] = cap(b); });
+    var cut = [];
+    breads().forEach(function (b) { if (qty(b) > cap(b)) { if (b.left < qty(b)) cut.push(b); q[b.name] = cap(b); } });
     clearTimeout(openT);
     var nowS = Date.now() + skew;
     if (!S.open && S.opensAt && S.opensAt > nowS) {
-      var wait = S.opensAt - nowS + 800;
+      // everyone waiting on the page asks at the same moment: spread them over ~2.5 seconds
+      var wait = S.opensAt - nowS + 800 + Math.floor(Math.random() * 2500);
       if (wait < 2147483647) openT = setTimeout(load, wait);
     } else if (!S.open && !S.soldOut && S.opensAt && S.opensAt <= nowS && (!S.closesAt || nowS < S.closesAt)) {
       openT = setTimeout(load, 2500); // the sheet says it should be open: ask again shortly
     }
+    if (cut.length && view === 'form' && !fix) flash(cut.map(function (b) { return b.left > 0 ? 'מ' + b.name + ' נשארו רק ' + b.left : b.name + ' אזל'; }).join(', ') + '. עדכנתי את הסל.');
     render();
+    return cut;
+  }
+  // live stock: while the page is open and showing, ask every ~15 seconds what is left
+  // (the server answers from its short-term memory, so this costs it almost nothing)
+  function poll() {
+    setTimeout(function () {
+      if (!document.hidden && view === 'form' && !busy && !fix && S && S.open && !DEMO) load();
+      poll();
+    }, 15000 + Math.floor(Math.random() * 3000));
   }
 
   // ---------- render ----------
@@ -192,9 +206,43 @@
     patch(app, head(true) + '<p class="intro"><span>' + INTRO + '</span><span class="crust">' + CRUST + '</span></p>' + banner() +
       '<main class="main"><section class="prods"><h3 class="stitle">הלחמים השבוע</h3><div class="list">' + items + '</div></section>' + formHTML + '</main>' +
       '<footer class="foot">' + whatsapp() + '<img class="flogo" src="img/logo-foot.png" alt="הלחם של השכן" width="88" height="94" loading="lazy"></footer>' + bar +
-      (flashMsg ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : '') + gate());
+      (flashMsg && !fix ? '<div class="flash" role="alert">' + esc(flashMsg) + '</div>' : '') + fixHTML() + gate());
     document.documentElement.classList.toggle('gated', !!gate());
+    document.documentElement.classList.toggle('fixing', !!fix);
   }
+  // a bread ran out between choosing it and pressing "להזמין": fix the order right here, without scrolling back up
+  function fixHTML() {
+    if (!fix || view !== 'form' || !S) return '';
+    var T = tot(), list = breads();
+    var gone = fix.short.filter(function (x) { return x.left <= 0; });
+    var title = gone.length === fix.short.length ? 'אזל המלאי של ' + fix.short.map(function (x) { return x.full; }).join(' ו') : 'נשארו פחות לחמים ממה שבחרת';
+    var mine = fix.short.map(function (x) { return '<div><s>' + x.had + ' ' + esc(x.full) + '</s> · ' + (x.left > 0 ? 'נשארו רק ' + x.left : 'אזל') + '</div>'; }).join('') +
+      list.filter(qty).map(function (b) { return '<div class="ok">✓ ' + qty(b) + ' ' + esc(b.full) + '</div>'; }).join('');
+    var alts = list.map(function (b, i) {
+      if (b.left <= 0) return '';
+      return '<div class="alt">' + (b.img ? '<img src="' + esc(imgSrc(b.img, false)) + '" alt="" width="52" height="52">' : '<span class="noimg" ' + photo(b, i) + '></span>') +
+        '<div class="tx"><b>' + esc(b.full) + '</b><span>₪' + b.price + ' · <em>נשארו ' + b.left + '</em></span></div>' + ctl(b, i).replace(/data-a=/g, 'data-fa=') + '</div>';
+    }).join('');
+    var same = JSON.stringify(q) === fix.startQ;
+    var go = !T.n ? 'בחרו לחם כדי לשלוח' : (same ? 'לשלוח בלי מה שאזל' : 'שליחת ההזמנה') + ' · ₪' + T.t;
+    return '<div class="fix" data-fixbg="1"><div class="fc" role="dialog" aria-modal="true" aria-labelledby="fxt"><span class="grab" aria-hidden="true"></span>' +
+      '<div class="emo" aria-hidden="true">😳</div><h4 id="fxt">' + esc(title) + '</h4>' +
+      '<div class="mine">' + mine + '</div>' +
+      (alts ? '<p class="lbl">רוצה להחליף במשהו שעוד נשאר?</p><div class="alts">' + alts + '</div>' : '') +
+      '<button type="button" class="cta" data-fixgo="1"' + (T.n && !busy ? '' : ' disabled') + (busy ? ' aria-busy="true"' : '') + '>' + (busy ? 'שולח…' : go) + '</button>' +
+      '<button type="button" class="fback" data-fixx="1">חזרה לדף</button></div></div>';
+  }
+  function openFix(res, had) {
+    fix = {short: (res.short || []).map(function (n) {
+      var b = breads().filter(function (x) { return x.name === n; })[0] || {name: n, full: n, left: 0};
+      return {name: n, full: b.full || n, had: had[n] || 0, left: b.left || 0};
+    })};
+    fix.startQ = JSON.stringify(q);
+    clearFlash(); render();
+    var f = app.querySelector('.fc .cta'); if (f) f.focus({preventScroll: true});
+  }
+  function closeFix() { fix = null; render(); }
+
   // update the page in place: only what changed is touched, so photos don't reload
   // and the order bar doesn't slide in again on every tap
   function patch(el, html) {
@@ -219,7 +267,8 @@
     }
     while (ac.length > bc.length) a.removeChild(a.lastChild);
   }
-  function flash(m) { flashMsg = m; clearTimeout(flashT); flashT = setTimeout(function () { flashMsg = ''; var f = app.querySelector('.flash'); if (f) f.remove(); }, 6000); }
+  function flash(m, sticky) { flashMsg = m; clearTimeout(flashT); if (!sticky) flashT = setTimeout(clearFlash, 6000); }
+  function clearFlash() { clearTimeout(flashT); flashMsg = ''; var f = app.querySelector('.flash'); if (f) f.remove(); }
 
   // ---------- events ----------
   app.addEventListener('input', function (e) {
@@ -243,6 +292,9 @@
       return;
     }
     if (b.dataset.go) return submit();
+    if (b.dataset.fixgo) return submit();
+    if (b.dataset.fixx) return closeFix();
+    if (b.dataset.fa) { bump(+b.dataset.b, b.dataset.fa); render(); var fb = app.querySelector('.fc [data-b="' + b.dataset.b + '"][data-fa="' + b.dataset.fa + '"]:not(:disabled)'); if (fb) fb.focus({preventScroll: true}); return; }
     if (b.dataset.again) { q = {}; view = 'form'; render(); window.scrollTo(0, 0); return; }
     if (b.dataset.notes) { notesOpen = true; render(); app.querySelector('textarea').focus(); return; }
     if (b.dataset.z !== undefined) { if (!b.closest('.out')) openZoom(+b.dataset.z); return; }
@@ -279,19 +331,40 @@
       busy = false; view = 'done'; q = {}; sentDraft = ''; sid = newSid(); render(); window.scrollTo(0, 0);
       var h = app.querySelector('.done h3'); if (h) h.focus({preventScroll: true});
     };
+    var had = {}; Object.keys(items).forEach(function (k) { had[k] = items[k]; });
+    var wasFix = !!fix;
     busy = true; render();
-    if (DEMO) { setTimeout(function () { done(tot().t); }, 500); return; }
-    fetch(API, {method: 'POST', body: JSON.stringify(order)}).then(function (r) { return r.json(); }).then(function (res) {
+    // a long wait means a queue of orders: tell the customer to stay
+    var queueT = setTimeout(function () { if (busy) { flash('יש עכשיו הרבה הזמנות. ההזמנה שלך בתור, לא לסגור את הדף 🙏', true); render(); } }, 6000);
+    var finish = function () { clearTimeout(queueT); busy = false; if (flashMsg.indexOf('בתור') >= 0) clearFlash(); };
+    if (DEMO) {
+      setTimeout(function () {
+        finish();
+        // ?demo=stock shows the "ran out just before you sent" popup: the first bread in the cart "runs out"
+        if (/demo=stock/.test(location.search) && !wasFix) { var n = Object.keys(items)[0]; S.breads.forEach(function (b) { if (b.name === n) b.left = 0; }); apply(JSON.parse(JSON.stringify(S))); return openFix({short: [n]}, had); }
+        fix = null; done(tot().t);
+      }, 500);
+      return;
+    }
+    // the same order (same id) may be sent twice if the first answer got lost: the server writes it only once
+    var send = function (tries) {
+      return fetch(API, {method: 'POST', body: JSON.stringify(order)}).then(function (r) { return r.json(); }).catch(function (err) {
+        if (tries > 0) return new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return send(tries - 1); });
+        throw err;
+      });
+    };
+    send(1).then(function (res) {
       if (res.state) { S = res.state; }
-      if (res.ok) return done(res.total);
-      busy = false;
-      if (res.error === 'stock') { if (res.state) apply(res.state); flash('חלק מהלחמים אזלו בזמן שמילאת. עדכנתי את הכמויות, בדקו ולחצו שוב.'); render(); return; }
+      finish();
+      if (res.ok) { fix = null; return done(res.total); }
+      if (res.error === 'stock') { if (res.state) apply(res.state); return openFix(res, had); }
+      fix = null;
       if (res.error === 'max') { if (res.state) apply(res.state); flash('אפשר להזמין עד ' + (res.max || maxEach()) + ' מכל לחם בהזמנה. עדכנתי את הכמויות, בדקו ולחצו שוב.'); render(); return; }
       if (res.error === 'closed') { flash('ההזמנות נסגרו לפני שההזמנה נשלחה.'); render(); return; }
       if (res.error === 'invalid') { flash(res.message || 'משהו חסר בהזמנה.'); render(); return; }
       flash('יש עומס רגעי. נסו ללחוץ שוב בעוד כמה שניות.'); render();
     }).catch(function () {
-      busy = false; flash('ההזמנה לא נשלחה, כנראה בגלל החיבור. נסו שוב.'); render();
+      finish(); fix = null; flash('ההזמנה לא נשלחה, כנראה בגלל החיבור. נסו שוב.'); render();
     });
   }
 
@@ -373,5 +446,5 @@
     else if (view === 'form' && !busy) load();
   });
   window.addEventListener('pagehide', sendDraft);
-  fromCache(); render(); load(true);
+  fromCache(); render(); load(true); poll();
 })();
