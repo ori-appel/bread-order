@@ -48,6 +48,8 @@ function admin_(body) {
         case 'ungift': res = admUngift_(body.gid); break;
         case 'plan': res = admPlan_(body.plan || {}); break;
         case 'unplan': res = admUnplan_(body.id); break;
+        case 'route': res = admRoute_(body.ev || {}); break;
+        case 'routeOrder': res = admRouteOrder_(body.keys || []); break;
         default: return {ok: false, error: 'act'};
       }
       SpreadsheetApp.flush();
@@ -269,7 +271,8 @@ function adminLoad_() {
 
   return {ok: true, now: Date.now(), bake: bake, bakeLabel: label_(bake), settings: set, settingsRows: settingsRows,
     menu: menu, orders: orders, customers: customers, charged: charged, payments: payments, drafts: drafts,
-    gifts: gifts, track: track, prev: prev, plans: plans_(), stats: adminStats_(), payMethods: PAY_METHODS, giftTypes: GIFT_TYPES, delivery: DELIVERY};
+    gifts: gifts, track: track, prev: prev, plans: plans_(), stats: adminStats_(), payMethods: PAY_METHODS, giftTypes: GIFT_TYPES, delivery: DELIVERY,
+    route: routeLog_()};
 }
 
 // numbers per bake day for the stats screen (weeks and months): the old forms and the order page. Cached 10 minutes.
@@ -598,4 +601,51 @@ function keyFor_(phone, name) {
   var ov = nameOverrides_();
   for (var k in ov) if (norm_(ov[k]) === n) return k;
   return NAME_KEYS_[n] || 'שם:' + n;
+}
+
+// ---------- delivery route ----------
+// "יומן חלוקה": every tap in the delivery screen is a row (delivered, late, not delivered...), never changed afterwards.
+// The app reads the last row of each customer per bake day; a change of mind is just a newer row.
+var ROUTE_SHEET = 'יומן חלוקה';
+var ROUTE_HEAD = ['זמן', 'תאריך אפייה', 'לקוח', 'שם', 'סטטוס', 'סיבה', 'הערה', 'מזהה'];
+function routeSheet_() {
+  var ss = ss_(), sh = ss.getSheetByName(ROUTE_SHEET);
+  if (sh) return sh;
+  sh = ss.insertSheet(ROUTE_SHEET);
+  sh.setRightToLeft(true);
+  sh.getRange('A:D').setNumberFormat('@');
+  sh.getRange('H:H').setNumberFormat('@');
+  sh.getRange(1, 1, 1, ROUTE_HEAD.length).setValues([ROUTE_HEAD]);
+  styleHeader_(sh, ROUTE_HEAD.length);
+  sh.setFrozenRows(1);
+  sh.getRange('A1').setNote('נרשם מהאפליקציה, מסך החלוקה. כל שינוי סטטוס הוא שורה חדשה; האחרונה קובעת. "בוטל" מבטל את השורה שהמזהה שלה בהערה.');
+  return sh;
+}
+function admRoute_(e) {
+  var id = clean_(e.id, 40);
+  if (!id || !e.status) return {ok: false, error: 'invalid'};
+  var sh = routeSheet_();
+  if (findCol_(sh, 8, id)) return {ok: true}; // already saved (sent twice)
+  sh.appendRow([clean_(e.time, 25), clean_(e.bake, 12), clean_(e.key, 40), safe_(clean_(e.name, 60)), clean_(e.status, 20),
+    safe_(clean_(e.reason, 60)), safe_(clean_(e.note, 200)), id]);
+  return {ok: true};
+}
+function routeLog_() {
+  var sh = ss_().getSheetByName(ROUTE_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, ROUTE_HEAD.length).getDisplayValues().filter(function (r) { return r[4]; }).map(function (r) {
+    return {time: r[0], bake: ymd_(r[1]).day || r[1], key: r[2], name: r[3], status: r[4], reason: r[5], note: r[6], id: r[7]};
+  });
+}
+// the fixed route: keys in driving order -> "סדר חלוקה" 1, 2, 3... Customers left out lose their number.
+function admRouteOrder_(keys) {
+  var sh = ss_().getSheetByName(SH.customers);
+  var head = ensureColumns_(sh, CRM_MANUAL);
+  var idc = head.indexOf('מזהה'), oc = head.indexOf('סדר חלוקה') + 1, n = sh.getLastRow() - 1;
+  if (n < 1) return {ok: true};
+  var pos = {};
+  keys.forEach(function (k, i) { pos[String(k)] = i + 1; });
+  var ids = sh.getRange(2, idc + 1, n, 1).getDisplayValues();
+  sh.getRange(2, oc, n, 1).setValues(ids.map(function (r) { return [pos[r[0]] || '']; }));
+  return {ok: true};
 }
