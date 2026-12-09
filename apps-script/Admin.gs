@@ -11,6 +11,8 @@ var ADM = {pay: 'תשלומים', removed: 'הזמנות שנמחקו', plans: '
 // a bake planned ahead. The day after the current bake (from 00:00) the nearest one becomes the current bake.
 var PLAN_HEAD = ['תאריך אפייה', 'פתיחה', 'סגירה', 'ספיישל', 'מלאי', 'בצד', 'מזהה'];
 var PAY_METHODS = ['מזומן', 'ביט', 'פייבוקס', 'העברה'];
+// a manual balance fix from the customer card: negative adds to the debt, positive takes off. Not income.
+var PAY_ADJ = 'תיקון יתרה';
 var PAY_HEAD = ['זמן', 'תאריך אפייה', 'לקוח', 'שם', 'סכום ₪', 'אמצעי', 'הערה', 'מזהה'];
 // settings rows the app uses, added once by setup with these defaults
 var ADMIN_SETTINGS = [
@@ -414,7 +416,7 @@ function admPay_(b) {
   var amount = Math.round((Number(b.amount) || 0) * 100) / 100;
   if (!amount) return {ok: false, error: 'invalid', message: 'סכום חסר'};
   sh.appendRow([Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'), clean_(b.bake, 10) || bakeDate_(), clean_(b.key, 40),
-    safe_(clean_(b.name, 60)), amount, PAY_METHODS.indexOf(b.method) >= 0 ? b.method : 'מזומן', safe_(clean_(b.note, 200)), pid]);
+    safe_(clean_(b.name, 60)), amount, PAY_METHODS.indexOf(b.method) >= 0 || b.method === PAY_ADJ ? b.method : 'מזומן', safe_(clean_(b.note, 200)), pid]);
   return {ok: true, pid: pid};
 }
 
