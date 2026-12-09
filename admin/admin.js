@@ -1448,8 +1448,8 @@
       var m = L.map(el, {zoomControl: true, tap: true});
       m.attributionControl.setPrefix('');
       var base = {
-        'מפה': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}),
-        'לוויין': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Esri, Maxar'})
+        'מפה': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: 'strict-origin-when-cross-origin'}),
+        'לוויין': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Esri, Maxar', referrerPolicy: 'strict-origin-when-cross-origin'})
       };
       var pick = ls('bk-maplayer'); (base[pick] || base['מפה']).addTo(m);
       L.control.layers(base, null, {position: 'topleft'}).addTo(m);
