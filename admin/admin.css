@@ -233,3 +233,8 @@ details.more>div{padding:0 14px 14px;display:grid;gap:14px}
 .bl>div.swap{flex-wrap:wrap;gap:6px 12px;padding:0 12px 10px;border-top:0}
 .sx{position:relative;display:flex;flex:1 1 220px;min-width:0}.sx .search{flex:1;min-width:0;padding-inline-end:40px}.sx .search::-webkit-search-cancel-button{display:none}
 .sx .clr{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;background:none;color:var(--mut);display:grid;place-items:center;border-radius:50%;cursor:pointer}.sx .clr svg{width:18px;height:18px}
+.adjb{background:none;border:1px solid var(--acc);color:var(--acc);border-radius:8px;padding:3px 10px;font:600 13px var(--f);cursor:pointer}
+.pr{position:relative}.pr .nm{background:none;border:0;padding:0;font:600 inherit var(--f);font-size:inherit;color:inherit;text-align:start;cursor:pointer;text-decoration:underline;text-decoration-color:var(--ln2);text-underline-offset:3px}
+.pr .lnks{display:flex;gap:18px;flex-wrap:wrap}.link.red{color:var(--bad)}.b.p.red{background:var(--bad);border-color:var(--bad)}
+.pr.flash{background:var(--leafbg);transition:background .3s}.pr .okm{position:absolute;inset-inline-start:50%;top:50%;transform:translate(50%,-50%);width:44px;height:44px;border-radius:50%;background:var(--leaf);color:#fff;display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.18);animation:okpop 1.3s ease forwards;pointer-events:none;z-index:2}.pr .okm svg{width:24px;height:24px}
+@keyframes okpop{0%{opacity:0;transform:translate(50%,-50%) scale(.5)}15%{opacity:1;transform:translate(50%,-50%) scale(1.08)}25%{transform:translate(50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
