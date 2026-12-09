@@ -17,5 +17,21 @@ window.BREAD_DEMO = {"ok":true,"bake":"2026-12-14","bakeLabel":"יום שני 14
     d.orders.push({bake: d.bake, id: 'demo' + i, time: '2026-12-09 12:0' + (i % 10), name: c['שם'], phone: c['טלפון'], delivery: who[k][1], slice: 'לא לפרוס', pay: 'ביט',
       notes: k === '543333333' ? 'להשאיר בתיבה ליד השער' : '', total: t, items: who[k][0], units: u, gift: {}, giftType: '', src: 'אתר', key: k});
   });
+  // four past rounds, so the arrival times and the stats have something to show
   d.route = [];
+  var order = ['522222222', '547777777', '523333333', '521111111', '526666666', '545555555', '543333333', '503333333', '529999999'];
+  ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'].forEach(function (day, w) {
+    var t = 17 * 60 + 2, n = 0, ev = function (key, st, why, note) { n++; var h = Math.floor(t / 60), m = Math.floor(t % 60);
+      d.route.push({time: day + ' ' + ('0' + h).slice(-2) + ':' + ('0' + m).slice(-2) + ':00', bake: day, key: key, name: '', status: st, reason: why || '', note: note || '', id: 'dr' + w + '-' + n}); };
+    ev('', 'יצאתי');
+    order.forEach(function (k, i) {
+      t += 3 + ((i * 7 + w * 3) % 5) + (k === '543333333' ? 6 : 0);
+      if (k === '547777777' && w % 2) { ev(k, 'מתעכב'); return; }
+      if (k === '503333333' && w === 2) { ev(k, 'לא נמסר', 'לא היה בבית'); return; }
+      ev(k, i === 3 && w === 1 ? 'השארתי' : 'נמסר');
+    });
+    if (w % 2) { t += 4; ev('547777777', 'נמסר'); }
+    if (w === 3) ev('526666666', 'לא תואם', 'לא ענה');
+    t += 6; ev('', 'חזרתי', '', (7.2 + w * 0.3).toFixed(1));
+  });
 })(window.BREAD_DEMO);

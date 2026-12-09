@@ -274,3 +274,10 @@ details.more>div{padding:0 14px 14px;display:grid;gap:14px}
 .mk.new.home{background:none;border:0;box-shadow:none}
 .sheet[data-type=pins] .sb{grid-auto-rows:max-content}
 .stop .stl{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin:2px 0}
+.stop .grow small.eta{color:var(--ink);font-weight:600}
+.stop .b.wa{text-decoration:none;height:40px;padding:0 10px;gap:4px;font-size:13px}
+.stop .b.wa.on{border-color:#25a244;color:#1d7f36}
+.stop .b.wa svg{width:18px;height:18px}
+.dep{display:flex;align-items:center;gap:10px;padding:0 16px 12px}
+.dep label{font-weight:600}
+.dep .in{width:130px;height:42px}

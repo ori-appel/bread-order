@@ -607,8 +607,8 @@
   function vStats() {
     var f = sub.stats;
     var head = '<div class="bar"><h1>נתונים</h1><div class="seg" style="flex:0 1 auto">' +
-      [['weeks', 'שבועות'], ['months', 'חודשים'], ['people', 'לקוחות'], ['books', 'לרואה החשבון']].map(function (x) { return '<button data-a="sub" data-s="stats" data-v="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
-    return head + ({weeks: sWeeks, months: sMonths, people: sPeople, books: sBooks})[f]();
+      [['weeks', 'שבועות'], ['months', 'חודשים'], ['people', 'לקוחות'], ['route', 'חלוקה'], ['books', 'לרואה החשבון']].map(function (x) { return '<button data-a="sub" data-s="stats" data-v="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
+    return head + ({weeks: sWeeks, months: sMonths, people: sPeople, route: sRoute, books: sBooks})[f]();
   }
   // bake days: the saved history, with the current one from the live orders
   function bakeDays() {
@@ -733,6 +733,39 @@
     var tl = t10.map(function (c, i) { return '<div class="hb"><span>' + esc(c['שם']) + '</span><span class="tr"><i style="width:' + ((+c['סה״כ ₪'] || 0) / (+t10[0]['סה״כ ₪'] || 1) * 100) + '%"></i></span><b class="num">' + Math.round((+c['סה״כ ₪'] || 0) / all * 100) + '%</b><span class="d mut">' + esc(c['הזמנות']) + '</span></div>'; }).join('');
     return '<div class="grid">' + kp + '<div class="grid two"><div class="col"><div class="card"><div class="ch"><h2>קבועים שנעלמו</h2><span class="mut sm">5 הזמנות ויותר</span></div>' + (gl || '<p class="empty">אין כרגע 🎉</p>') + '</div></div>' +
       '<div class="col"><div class="card"><div class="ch"><h2>עשרת הגדולים</h2><span class="mut sm">' + Math.round(s10 / (all || 1) * 100) + '% מכל ההכנסה</span></div>' + tl + '<p class="note">האחוז הוא החלק מכל ההכנסה מאז 2023, והמספר האפור הוא כמה הזמנות.</p></div></div></div></div>';
+  }
+  // deliveries: how long, who takes long, who was late or not there
+  function sRoute() {
+    var days = routeDays().reverse(), P = {}, rows = [], durs = [], stopsAll = [];
+    var pp = function (k) { return P[k] || (P[k] = {key: k, mins: [], n: 0, late: 0, no: 0, nc: 0, why: {}}); };
+    days.forEach(function (d) {
+      var st = rState(d), n = 0;
+      Object.keys(st.by).forEach(function (k) { var e = st.by[k]; if (!e) return; var x = pp(k); if (DONE[e.status]) { x.n++; n++; } if (e.status === 'לא נמסר' || e.status === 'לא הגיע') { x.no++; if (e.reason) x.why[e.reason] = (x.why[e.reason] || 0) + 1; } });
+      Object.keys(st.late).forEach(function (k) { pp(k).late++; });
+      Object.keys(st.coord).forEach(function (k) { var e = st.coord[k]; if (e.status === 'לא תואם') { var x = pp(k); x.nc++; if (e.reason) x.why[e.reason] = (x.why[e.reason] || 0) + 1; } });
+      Object.keys(st.mins).forEach(function (k) { var m = st.mins[k]; if (m != null && m <= 45) { pp(k).mins.push(m); stopsAll.push(m); } });
+      var total = st.start && st.end ? mins(st.start, st.end) : null, back = rEvents(d).filter(function (e) { return e.status === 'חזרתי'; }).pop();
+      if (total != null) durs.push(total);
+      rows.push('<tr><td>' + esc(dayLabel(d, 1)) + '</td><td class="num">' + n + '</td><td class="num">' + (total != null ? dur(total) : '–') + '</td><td class="num">' +
+        (Object.keys(st.mins).length ? dur(median(Object.keys(st.mins).map(function (k) { return st.mins[k]; }))) : '–') + '</td><td class="num">' + (back && back.note ? esc(back.note) : '–') + '</td></tr>');
+    });
+    if (!days.length) return '<div class="card"><p class="empty" style="border:0">עוד אין חלוקות מתועדות. ביום האפייה: יום אפייה › חלוקה, "יצאתי לחלוקה" ואז "מסרתי" ליד כל לקוח.</p></div>';
+    var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 0; };
+    var kp = '<div class="card"><div class="kpis k4"><div><span>חלוקות מתועדות</span><b>' + days.length + '</b></div><div><span>חלוקה בממוצע</span><b>' + (durs.length ? dur(avg(durs)) : '–') + '</b></div>' +
+      '<div><span>עצירה בדרך כלל</span><b>' + (stopsAll.length ? dur(median(stopsAll)) : '–') + '</b><small>כולל הנסיעה אליה</small></div><div><span>לא נמסרו</span><b>' + Object.keys(P).reduce(function (s, k) { return s + P[k].no; }, 0) + '</b></div></div></div>';
+    var tbl = '<div class="card"><div class="ch"><h2>לפי חלוקה</h2></div><div class="scroll"><table class="tbl"><thead><tr><th>יום</th><th>נמסרו</th><th>משך</th><th>לעצירה</th><th>ק״מ</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></div>';
+    var people = Object.keys(P).map(function (k) { return P[k]; });
+    var slow = people.filter(function (x) { return x.mins.length; }).sort(function (a, b) { return median(b.mins) - median(a.mins); });
+    var sl = slow.map(function (x) { return '<div class="row"><div class="grow"><b>' + esc(custName(x.key)) + '</b><small>' + x.mins.length + ' מדידות</small></div><b class="num">' + dur(median(x.mins)) + '</b></div>'; }).join('');
+    var black = people.filter(function (x) { return x.late + x.no + x.nc; }).sort(function (a, b) { return (b.no * 2 + b.nc + b.late) - (a.no * 2 + a.nc + a.late); });
+    var bl = black.map(function (x) {
+      var why = Object.keys(x.why).map(function (r) { return r + (x.why[r] > 1 ? ' ×' + x.why[r] : ''); }).join(', ');
+      return '<div class="row"><div class="grow"><b>' + esc(custName(x.key)) + '</b><small>' + esc(why || ' ') + '</small></div>' +
+        (x.no ? '<span class="tag r">לא נמסר ' + x.no + '</span>' : '') + (x.nc ? '<span class="tag r">לא תואם ' + x.nc + '</span>' : '') + (x.late ? '<span class="tag w">התעכב ' + x.late + '</span>' : '') + '</div>';
+    }).join('');
+    return '<div class="grid">' + kp + '<div class="grid two"><div class="col">' + tbl + '<div class="card"><div class="ch"><h2>הרשימה השחורה 🙂</h2><span class="mut sm">התעכבו, לא תואמו, לא נמסר</span></div>' + (bl || '<p class="empty">כולם היו בבית 🎉</p>') + '</div></div>' +
+      '<div class="col"><div class="card"><div class="ch"><h2>מי לוקח הכי הרבה זמן</h2><span class="mut sm">חציון לעצירה</span></div>' + (sl || '<p class="empty">עוד אין מדידות.</p>') +
+      '<p class="note">הזמן של עצירה = מהעצירה הקודמת (או מהיציאה מהבית) עד "מסרתי", כולל הנסיעה. מזה מחושבות השעות בהודעות התיאום.</p></div></div></div></div>';
   }
   function sBooks() {
     var vat = pct('מע״מ %', 18), fb = pct('עמלת ביט %', 0.8), fp = pct('עמלת פייבוקס %', 0);
@@ -922,6 +955,8 @@
       '<details class="more"><summary>לחמים: מחיר, עלות ותפריט</summary><div>' + menuRows + '<p class="hint">עלות = חומרי גלם ושקית לכיכר, בלי מע״מ. את הכמות לאפייה משנים במסך השבוע.</p>' +
         inp('מורידים מהם כשחסר', 'text', 'כשלחם נגמר ומוסיפים אותו להזמנה, אופים עוד אחד במקום אחד מאלה (ממה שנשאר הכי הרבה). "ספיישל" = הספיישל של השבוע.') + '</div></details>' +
       '<details class="more"><summary>הודעות כשהדף סגור</summary><div>' + inp('הודעה לפני פתיחה', 'area', 'השורה הראשונה היא הכותרת. אפשר לכתוב {פתיחה} או {אפייה}.') + inp('הודעה אחרי סגירה', 'area') + inp('הודעה כשהכול נמכר', 'area') + '</div></details>' +
+      '<details class="more"><summary>הודעות חלוקה</summary><div>' + inp('הודעת תיאום', 'area', 'ריק = "' + MSG_DEF['תיאום'] + '". {שעה} = השעה המשוערת, {שם} = השם הפרטי.') +
+        inp('הודעה בדרך', 'area', 'ריק = "' + MSG_DEF['בדרך'] + '".') + '</div></details>' +
       '<details class="more"><summary>תשלום וקשר</summary><div>' + inp('קישור ביט', 'ltr') + inp('מספר ביט', 'ltr') + inp('קישור פייבוקס', 'ltr') + inp('וואטסאפ', 'ltr') + '</div></details>' +
       '<details class="more"><summary>מע״מ, עמלות ומעקב חובות</summary><div>' + inp('מע״מ %', 'num') + inp('עמלת ביט %', 'num') + inp('עמלת פייבוקס %', 'num', 'חשבון פרטי: 0.') + inp('מעקב תשלומים מתאריך', 'date', 'הזמנות לפני התאריך הזה לא נספרות כחוב.') + '</div></details>' +
       '<p class="hint">לצאת מהאפליקציה במכשיר הזה: <button class="link" data-a="logout">התנתקות</button></p>' +
@@ -1133,9 +1168,11 @@
     return ev.filter(function (e) { return e.status !== 'בוטל' && !gone[e.id]; });
   }
   function rState(day) {
-    var by = {}, late = {}, start = '', end = '', ev = rEvents(day);
+    var by = {}, late = {}, msg = {}, coord = {}, start = '', end = '', ev = rEvents(day);
     ev.forEach(function (e) {
       if (e.status === 'יצאתי') { start = e.time; end = ''; return; }
+      if (e.status === 'הודעה') { (msg[e.key] = msg[e.key] || {})[e.reason] = e.time; return; }
+      if (e.status === 'תואם' || e.status === 'לא תואם') { coord[e.key] = e; return; }
       if (e.status === 'חזרתי') { end = e.time; return; }
       if (!e.key) return;
       if (e.status === 'מתעכב') late[e.key] = 1;
@@ -1147,7 +1184,7 @@
       if (prev && e.time >= prev) t[e.key] = mins(prev, e.time);
       prev = e.time;
     });
-    return {by: by, late: late, start: start, end: end, mins: t, last: prev};
+    return {by: by, late: late, msg: msg, coord: coord, start: start, end: end, mins: t, last: prev, ev: ev};
   }
   function rLog(key, status, reason, note) {
     var ev = {id: nid('r'), time: nowStr(), bake: rDay(), key: key || '', name: key ? custName(key) : '', status: status, reason: reason || '', note: note || ''};
@@ -1213,6 +1250,43 @@
   }
   function straightKm(path) { var s = 0; for (var i = 1; i < path.length; i++) s += dist(path[i - 1], path[i]); return s * 1.3; }
 
+  // ----- estimated arrival: leaving time + each customer's usual minutes (median of his last 6 stops), or the usual stop -----
+  function median(a) { if (!a.length) return 0; var b = a.slice().sort(function (x, y) { return x - y; }), h = b.length >> 1; return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; }
+  function routeDays() { var o = {}; (D.route || []).forEach(function (e) { o[e.bake] = 1; }); return Object.keys(o).sort(); }
+  function stopHistory(skip) {
+    var per = {}, all = [];
+    routeDays().forEach(function (d) {
+      if (d === skip) return;
+      var st = rState(d);
+      Object.keys(st.mins).forEach(function (k) { var m = st.mins[k]; if (m == null || m > 45) return; (per[k] = per[k] || []).push(m); all.push(m); });
+    });
+    return {per: per, all: all};
+  }
+  var DEF_STOP = 5; // minutes per stop until there is a history
+  function depart() { var v = String(set('שעת יציאה לחלוקה') || '17:00').match(/(\d{1,2}):(\d{2})/); return v ? v[1].padStart(2, '0') + ':' + v[2] : '17:00'; }
+  function etas(stops, day) {
+    var H = stopHistory(day), base = median(H.all) || DEF_STOP, t = ptime(day + ' ' + depart()), out = {};
+    if (!t) return {map: out, base: base, n: H.all.length};
+    t = t.getTime();
+    stops.forEach(function (s) {
+      var l = (H.per[s.key] || []).slice(-6), m = l.length >= 2 ? median(l) : base;
+      t += m * 60000;
+      var d = new Date(Math.round(t / 300000) * 300000); // to 5 minutes, like "בסביבות 17:10"
+      out[s.key] = d.getHours() + ':' + pad(d.getMinutes());
+    });
+    return {map: out, base: base, n: H.all.length};
+  }
+  function firstName(k) { return String(custName(k) || '').trim().split(/\s+/)[0] || ''; }
+  var MSG_DEF = {'תיאום': 'היי! אני מתכנן להגיע עם הלחם בסביבות {שעה}, מישהו יהיה בבית?', 'בדרך': 'היי! אני מגיע עוד 5-6 דקות עם הלחם'};
+  function msgText(kind, k, eta) { return String(set(kind === 'תיאום' ? 'הודעת תיאום' : 'הודעה בדרך') || MSG_DEF[kind]).replace(/\\n/g, '\n').replace(/\{שעה\}/g, eta || '').replace(/\{שם\}/g, firstName(k)); }
+  function msgLink(kind, k, eta) { var c = custBy(k), w = waLink(c && c['טלפון']); return w ? w + '?text=' + encodeURIComponent(msgText(kind, k, eta)) : ''; }
+  function routeKm(R) {
+    var home = homeLL() || HOME_DEF, pts = R.stops.filter(function (s) { return s.ll; }).map(function (s) { return s.ll; });
+    if (!pts.length) return null;
+    var path = [home].concat(pts, [home]), rd = road(path);
+    return {km: rd ? rd.km : straightKm(path), road: !!rd, min: rd ? rd.min : 0, path: path, rd: rd};
+  }
+
   // ----- the delivery screen -----
   function vRoute() {
     var day = rDay(), R = rLists(), st = rState(day), home = homeLL();
@@ -1239,12 +1313,20 @@
     var inRound = R.stops.filter(function (s) { var e = st.by[s.key]; return !(e && e.status === 'מתעכב'); });
     var back = R.stops.filter(function (s) { var e = st.by[s.key]; return e && e.status === 'מתעכב'; });
     var num = {}; R.stops.forEach(function (s, i) { num[s.key] = i + 1; });
+    var E = etas(R.stops, day);
+    st.eta = st.start ? {} : E.map;
+    st.next = st.start && !st.end ? (inRound.filter(function (s) { return !st.by[s.key]; })[0] || {}).key : '';
+    var plan = st.start ? '' : '<div class="card"><div class="ch"><h2>הודעות תיאום</h2></div><div class="dep"><label for="rdep">יוצא מהבית ב־</label>' +
+      '<input class="in" type="time" id="rdep" value="' + depart() + '"></div>' +
+      '<p class="note">' + (E.n >= 3 ? 'השעות משוערות לפי ' + E.n + ' עצירות מחלוקות קודמות (בדרך כלל ' + Math.round(E.base) + ' דק׳ לעצירה, ולקוח שיש עליו מספיק נתונים לפי הזמן שלו).' :
+        'עוד אין מספיק חלוקות מדודות, אז בינתיים ' + DEF_STOP + ' דק׳ לכל עצירה. אחרי כמה חלוקות עם "יצאתי" ו"מסרתי" השעות יחושבו לבד.') +
+      ' כפתור הוואטסאפ ליד כל לקוח פותח הודעה מוכנה עם השעה שלו, ואתה שולח.</p></div>';
     var list = '<div class="card"><div class="ch"><h2>הסבב</h2><span class="mut sm">לפי הסדר</span></div>' +
       (inRound.map(function (s) { return stopRow(s, num[s.key], st, false); }).join('') || '<p class="empty">אין הזמנות עם חלוקה.</p>') +
       (back.length ? '<div class="grp"><span>לחזור אליהם</span><span>' + back.length + '</span></div>' + back.map(function (s) { return stopRow(s, num[s.key], st, false); }).join('') : '') + '</div>';
     var picks = R.picks.length ? '<div class="card"><div class="ch"><h2>אוספים בעצמם</h2><span class="mut sm">' + R.picks.length + '</span></div>' +
       R.picks.map(function (p) { return stopRow(p, 0, st, true); }).join('') + '</div>' : '';
-    return '<div class="grid two"><div class="col">' + head + map + '</div><div class="col">' + list + picks + '</div></div>';
+    return '<div class="grid two"><div class="col">' + head + plan + map + '</div><div class="col">' + list + picks + '</div></div>';
   }
   function stopRow(s, n, st, pickup) {
     var e = st.by[s.key], cls = e && ST[e.status] ? ST[e.status][1] : '';
@@ -1252,12 +1334,22 @@
     var late = st.late[s.key] && !(e && e.status === 'מתעכב') ? ' <span class="tag w">התעכב</span>' : '';
     var t = st.mins[s.key] != null ? ' <span class="sm mut num">' + dur(st.mins[s.key]) + '</span>' : '';
     var note = s.notes.concat(s.c && s.c['הערת מסירה'] ? [s.c['הערת מסירה']] : []).join(' · ');
-    var open = !e || e.status === 'מתעכב';
+    var open = !e || e.status === 'מתעכב', co = st.coord[s.key], sent = st.msg[s.key] || {};
+    if (co) tag += ' <span class="tag ' + (co.status === 'תואם' ? 'g' : 'r') + '">' + (co.status === 'תואם' ? 'תואם' : 'לא תואם' + (co.reason ? ': ' + esc(co.reason) : '')) + '</span>';
+    var eta = !pickup && open && st.eta && st.eta[s.key], wa = '';
+    if (eta) {
+      var l1 = msgLink('תיאום', s.key, eta);
+      wa = l1 ? '<a class="b s wa' + (sent['תיאום'] ? '' : ' on') + '" href="' + esc(l1) + '" target="_blank" rel="noopener" data-a="rmsg" data-k="' + esc(s.key) + '" data-v="תיאום" aria-label="הודעת תיאום בוואטסאפ">' + I.wa + (sent['תיאום'] ? '✓' : '') + '</a>' : '';
+    } else if (!pickup && st.next === s.key) {
+      var l2 = msgLink('בדרך', s.key);
+      wa = l2 ? '<a class="b s wa' + (sent['בדרך'] ? '' : ' on') + '" href="' + esc(l2) + '" target="_blank" rel="noopener" data-a="rmsg" data-k="' + esc(s.key) + '" data-v="בדרך">' + I.wa + (sent['בדרך'] ? '✓' : 'עוד 5 דק׳') + '</a>' : '';
+    }
     var main = open ? '<button class="b s p" data-a="rset" data-k="' + esc(s.key) + '" data-v="' + (pickup ? 'נאסף' : 'נמסר') + '">' + (pickup ? 'נאסף' : 'מסרתי') + '</button>' : '';
     return '<div class="stop' + (open ? '' : ' done') + '" data-key="s' + esc(s.key) + (pickup ? 'p' : '') + '">' +
       (pickup ? '' : '<span class="no ' + cls + '">' + n + '</span>') +
       '<div class="grow"><b>' + esc(s.name) + '</b>' + (tag || late || t ? '<span class="stl">' + tag + late + t + '</span>' : '') + '<small>' + esc(itemsText(s.items)) + (pickup && s.area === NODEL ? ' · לא צוין איסוף או חלוקה' : '') + '</small>' +
-      (note ? '<small class="nt">' + esc(note) + '</small>' : '') + (!pickup && !s.ll ? '<small class="warnt">אין נעץ במפה</small>' : '') + '</div>' + main +
+      (eta ? '<small class="eta">בסביבות ' + eta + (sent['תיאום'] ? ' · נשלחה הודעה ' + hm(sent['תיאום']) : '') + '</small>' : '') +
+      (note ? '<small class="nt">' + esc(note) + '</small>' : '') + (!pickup && !s.ll ? '<small class="warnt">אין נעץ במפה</small>' : '') + '</div>' + wa + main +
       '<button class="ib" data-a="rmore" data-k="' + esc(s.key) + '" data-p="' + (pickup ? 1 : 0) + '" aria-label="עוד אפשרויות">⋯</button></div>';
   }
   // ----- status sheet -----
@@ -1272,6 +1364,12 @@
       '<div class="acts"><a href="' + (tel || '#') + '" class="' + (tel ? '' : 'off') + '">' + I.phone + 'חיוג</a>' +
       '<a href="' + (wa || '#') + '" target="_blank" rel="noopener" class="' + (wa ? '' : 'off') + '">' + I.wa + 'וואטסאפ</a>' +
       (pickup ? '<a class="off" href="#">' + I.map + 'מפה</a>' : '<button data-a="pins" data-k="' + esc(S.key) + '">' + I.map + (p ? 'להזיז נעץ' : 'לסמן במפה') + '</button>') + '</div>' +
+      (pickup ? '' : '<div class="f"><span class="lb">תיאום מראש</span><div class="opts">' +
+        '<button class="b' + (st.coord[S.key] && st.coord[S.key].status === 'תואם' ? ' on' : '') + '" data-a="rcoord" data-v="תואם">תואם, יהיה מישהו</button>' +
+        '<button class="b' + (S.cno || (st.coord[S.key] && st.coord[S.key].status === 'לא תואם') ? ' on' : '') + '" data-a="rcoord" data-v="לא תואם">לא תואם</button></div>' +
+        (S.cno ? '<span class="lb" style="margin-top:6px">למה</span><div class="opts">' + ['לא ענה', 'לא יהיה בבית', 'ביקש לדחות', 'אחר'].map(function (r) { return '<button class="b" data-a="rcoordWhy" data-v="' + r + '">' + r + '</button>'; }).join('') + '</div>' : '') +
+        (waLink(c && c['טלפון']) ? '<div class="opts" style="margin-top:8px"><a class="b s" href="' + esc(msgLink('תיאום', S.key, etas(rLists().stops, day).map[S.key])) + '" target="_blank" rel="noopener" data-a="rmsg" data-k="' + esc(S.key) + '" data-v="תיאום">' + I.wa + 'הודעת תיאום</a>' +
+          '<a class="b s" href="' + esc(msgLink('בדרך', S.key)) + '" target="_blank" rel="noopener" data-a="rmsg" data-k="' + esc(S.key) + '" data-v="בדרך">' + I.wa + 'עוד 5-6 דק׳</a></div>' : '') + '</div>') +
       '<div class="f"><span class="lb">מה קרה</span><div class="opts col1">' + choices.map(function (x) {
         return '<button class="b' + (S.st === x[0] ? ' on' : '') + '" data-a="rpick" data-v="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') +
         (e ? '<button class="b" data-a="rpick" data-v="נוקה">בלי סטטוס (עוד לא טופל)</button>' : '') + '</div></div>' +
@@ -1452,8 +1550,21 @@
     scrim: function (el, e) { if (e.target === el) closeSheet(); },
 
     // delivery route
-    rgo: function (el) { var v = el.getAttribute('data-v'), ev = rLog('', v); render(); toast(v === 'יצאתי' ? 'יצאת ב־' + hm(ev.time) + '. הזמן נמדד' : 'החלוקה הסתיימה', rUndo(ev)); },
+    rgo: function (el) {
+      var v = el.getAttribute('data-v'), k = v === 'חזרתי' ? routeKm(rLists()) : null;
+      var ev = rLog('', v, '', k ? k.km.toFixed(1) + (k.road ? '' : ' בערך') : ''); render(); toast(v === 'יצאתי' ? 'יצאת ב־' + hm(ev.time) + '. הזמן נמדד' : 'החלוקה הסתיימה', rUndo(ev)); },
     rset: function (el) { var k = el.getAttribute('data-k'), v = el.getAttribute('data-v'), ev = rLog(k, v); render(); toast(custName(k) + ': ' + ST[v][0], rUndo(ev)); },
+    rmsg: function (el) { // opens the chat with the text ready; Ori sends it himself. Here only remember that it was opened.
+      window.open(el.getAttribute('href'), '_blank', 'noopener');
+      rLog(el.getAttribute('data-k'), 'הודעה', el.getAttribute('data-v'));
+      setTimeout(render, 300);
+    },
+    rcoord: function (el) {
+      var v = el.getAttribute('data-v');
+      if (v === 'לא תואם') { S.cno = true; renderSheet(); return; }
+      S.cno = false; rLog(S.key, 'תואם'); render(); toast(custName(S.key) + ': תואם');
+    },
+    rcoordWhy: function (el) { S.cno = false; var ev = rLog(S.key, 'לא תואם', el.getAttribute('data-v')); render(); toast(custName(S.key) + ': לא תואם', rUndo(ev)); },
     rmore: function (el) { openSheet({type: 'rstat', key: el.getAttribute('data-k'), pickup: el.getAttribute('data-p') === '1', st: '', why: '', note: ''}); },
     rpick: function (el) { S.st = el.getAttribute('data-v'); if (S.st !== 'לא נמסר' && S.st !== 'לא הגיע') S.why = ''; renderSheet(); },
     rsave: function () {
@@ -1904,6 +2015,7 @@
     }
   });
   document.addEventListener('change', function (e) {
+    if (e.target.id === 'rdep') { if (/^\d{1,2}:\d{2}$/.test(e.target.value)) setSettings({'שעת יציאה לחלוקה': e.target.value}); return; }
     if (e.target.id !== 'daysel') return;
     sub.day = e.target.value; render();
     if (sub.day && !pastOf(sub.day)) {
