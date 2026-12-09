@@ -51,6 +51,8 @@ button,a{-webkit-tap-highlight-color:transparent}
 .stp button{width:34px;height:44px;border:0;background:transparent;color:#fff;font:400 24px/1 sans-serif;cursor:pointer;border-radius:999px}
 .stp button:disabled{opacity:.4;cursor:default}
 .stp output{min-width:16px;text-align:center;font-weight:700;font-size:16px}
+.mx{display:block;margin-top:4px;text-align:center;font-size:12px;line-height:1.2;font-weight:600;color:var(--mut);white-space:nowrap}
+.zrow>.mx{display:none}
 .so{font-size:13px;color:var(--mut);font-weight:600}
 .p.out .ph{filter:grayscale(1);opacity:.45;cursor:default}.p.out .tx{opacity:.55}
 /* form */
