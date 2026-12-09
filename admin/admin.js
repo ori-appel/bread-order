@@ -59,6 +59,7 @@
   function telLink(p) { var d = digits(p); return d.length >= 9 ? 'tel:' + (d.indexOf('972') === 0 ? '+' + d : d) : ''; }
 
   var I = {
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     week: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
     pay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="13" rx="2"/><path d="M2.5 10.5h19M6.5 15h4"/></svg>',
     bake: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14c0-4.4 3.6-8 8-8s8 3.6 8 8v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M9 10l-1.5 3M13 9.5l-1.5 3M17 11l-1.2 2.5"/></svg>',
@@ -439,17 +440,18 @@
     var byM = {}; D.payments.forEach(function (p) { if (p.bake === day && !isAdj(p)) byM[p.method] = (byM[p.method] || 0) + p.amount; });
     var mtxt = Object.keys(byM).map(function (k) { return k + ' ' + nis(byM[k]); }).join(' · ');
     var pq = norm(sub.pq || '');
-    var shown = rows.filter(function (r) { return !pq || norm(r.name).indexOf(pq) >= 0 || (phone9(pq) && phone9(r.phone) === phone9(pq)); }).filter(function (r) { return f === 'all' || (f === 'open' ? r.bal > 0.004 : r.bal <= 0.004); })
+    var shown = rows.filter(function (r) { return r.key === FLASH || !pq || norm(r.name).indexOf(pq) >= 0 || (phone9(pq) && phone9(r.phone) === phone9(pq)); }).filter(function (r) { return r.key === FLASH || f === 'all' || (f === 'open' ? r.bal > 0.004 : r.bal <= 0.004); })
       .sort(function (a, b) { return (a.old ? 1 : 0) - (b.old ? 1 : 0) || a.name.localeCompare(b.name, 'he'); });
     var which = D.prev ? '<div class="seg" style="flex:0 1 auto">' + [['', dayLabel(D.bake)], ['prev', dayLabel(D.prev.day) + ' (קודמת)']].map(function (x) {
       return '<button data-a="sub" data-s="pd" data-v="' + x[0] + '" aria-pressed="' + ((x[0] === 'prev') === prev) + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>' : '';
     var html = '<div class="bar"><h1>תשלומים</h1>' + which +
-      '<span class="sx"><input class="search" id="pq" type="search" placeholder="חיפוש שם" value="' + esc(sub.pq || '') + '" autocomplete="off">' + (sub.pq ? '<button class="clr" data-a="clearPq" aria-label="ניקוי החיפוש">' + I.x + '</button>' : '') + '</span>' + '<div class="seg" style="flex:0 1 auto">' +
+      '<div class="seg" style="flex:0 1 auto">' +
       [['open', 'לא שילמו (' + openN + ')'], ['paid', 'שילמו'], ['all', 'כולם']].map(function (x) { return '<button data-a="sub" data-s="pay" data-v="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
       '<div class="card" style="margin-bottom:16px"><div class="kpis k4"><div><span>' + (prev ? 'נרשם לאפייה הזאת' : 'נכנס השבוע') + '</span><b>' + nis(wkPaid) + '</b><small>' + esc(mtxt || 'עוד לא נרשם תשלום') + '</small></div>' +
       '<div><span>עוד חייבים</span><b>' + nis(due) + '</b><small>' + openN + ' לקוחות</small></div>' +
       '<div><span>' + (prev ? 'הזמנות באפייה הזאת' : 'הזמנות השבוע') + '</span><b>' + nis(money(payList()).rev) + '</b><small>' + payList().length + ' הזמנות</small></div>' +
       '<div><span>זכות אצל לקוחות</span><b>' + nis(-rows.reduce(function (s, r) { return s + Math.min(0, r.bal); }, 0)) + '</b><small>שילמו מראש או ביותר</small></div></div></div>' +
+      '<div class="sx" style="margin-bottom:12px"><input class="search" id="pq" type="search" placeholder="חיפוש שם" value="' + esc(sub.pq || '') + '" autocomplete="off">' + (sub.pq ? '<button class="clr" data-a="clearPq" aria-label="ניקוי החיפוש">' + I.x + '</button>' : '') + '</div>' +
       '<div class="card">' + (shown.map(payRow).join('') || '<p class="empty">' + (pq ? 'אין תוצאות ל"' + esc(sub.pq) + '"' : f === 'open' ? 'כולם שילמו 🎉' : 'אין כאן אף אחד') + '</p>') + '</div>' +
       (prev ? '<p class="hint" style="margin-top:12px">האפייה הקודמת נשארת כאן עד המעבר הבא. תשלום שתרשום כאן נרשם לאפייה של ' + esc(dm(day)) + ', וחוב שנשאר פתוח מופיע גם באפייה הנוכחית.</p>' : '') +
       '<p class="hint" style="margin-top:12px">החובות נספרים מאפיית ' + esc(dm(set('מעקב תשלומים מתאריך') || D.bake)) + '. לחיצה על אמצעי תשלום רושמת שהלקוח שילם את כל מה שהוא חייב. "סכום אחר" לתשלום חלקי או עודף.</p>';
@@ -470,14 +472,15 @@
     (D.gifts || []).forEach(function (g) {
       if (g.key === r.key && g.type === DISCOUNT && g.bake === day) extra.push('<span class="tag a">פיצוי ' + nis(g.value) + '</span><button class="x" data-a="ungift" data-g="' + esc(g.gid || g.order) + '">ביטול</button>');
     });
-    return '<div class="pr ' + (done ? 'done' : '') + '"><div class="top2"><div class="grow"><b>' + esc(r.name) + '</b><span class="oi">' + esc(info) + '</span></div>' +
+    return '<div class="pr ' + (done ? 'done' : '') + (r.key === FLASH ? ' flash' : '') + '">' + (r.key === FLASH ? '<span class="okm" aria-label="נרשם">' + I.ok + '</span>' : '') + '<div class="top2"><div class="grow"><button class="nm" data-a="cust" data-k="' + esc(r.key) + '">' + esc(r.name) + '</button><span class="oi">' + esc(info) + '</span></div>' +
       '<div style="text-align:left"><div class="amt">' + (done ? (r.bal < -0.004 ? '<span class="tag g">זכות ' + nis(-r.bal) + '</span>' : '<span class="tag g">✓ שולם</span>') : nis(r.bal)) + '</div>' +
       (!r.old && r.bal !== r.total && !done ? '<div class="sm mut">' + (onPrev() ? 'באפייה הזאת ' : 'השבוע ') + nis(r.total) + '</div>' : '') + '</div></div>' +
       (extra.length ? '<div class="paid">' + extra.join('') + '</div>' : '') +
       (pays.length ? '<div class="paid">' + pays.map(function (p) { return '<span class="tag ' + (isAdj(p) ? 'a' : 'g') + '">' + adjText(p) + '</span><button class="x" data-a="unpay" data-p="' + esc(p.pid) + '">ביטול</button>'; }).join(' ') + '</div>' : '') +
       (done ? '' : '<div class="paybtns">' + pref.map(function (m) { return '<button class="b' + (m === r.pay ? ' on' : '') + '" data-a="payNow" data-k="' + esc(r.key) + '" data-m="' + m + '">' + m + '</button>'; }).join('') +
         '<button class="b" data-a="payOther" data-k="' + esc(r.key) + '">סכום אחר</button></div>') +
-      '<div><button class="link" data-a="comp" data-k="' + esc(r.key) + '">🎁 פינוק / פיצוי</button></div></div>';
+      '<div class="lnks"><button class="link" data-a="comp" data-k="' + esc(r.key) + '">🎁 פינוק / פיצוי</button>' +
+      (r.orders.length ? '<button class="link red" data-a="cancelOrd" data-k="' + esc(r.key) + '">ביטול הזמנה</button>' : '') + '</div></div>';
   }
 
   // ===== יום אפייה =====
@@ -755,7 +758,7 @@
   function renderSheet() {
     var el = document.getElementById('sheet');
     if (!S) { el.innerHTML = ''; return; }
-    var body = ({order: shOrder, cust: shCust, settings: shSettings, plan: shPlan, amount: shAmount, adj: shAdj, gift: shGift, comp: shComp, give: shGive})[S.type]();
+    var body = ({order: shOrder, cust: shCust, settings: shSettings, plan: shPlan, amount: shAmount, adj: shAdj, cancel: shCancel, gift: shGift, comp: shComp, give: shGive})[S.type]();
     var sheet = el.querySelector('.sheet');
     // the sheet slides up once; after that only its inside is updated
     if (!sheet || sheet.getAttribute('data-type') !== S.type) {
@@ -859,7 +862,7 @@
       '<div class="bal"><div class="grow" style="flex:1;display:grid"><span class="sm mut">' + (b > 0.004 ? 'חייב' : b < -0.004 ? 'זכות' : 'מאוזן') + '</span><b class="num">' + nis(Math.abs(b)) + '</b></div>' +
       (b > 0.004 ? '<button class="b s" data-a="payNow" data-k="' + esc(c.key) + '" data-m="מזומן">מזומן</button><button class="b s" data-a="payNow" data-k="' + esc(c.key) + '" data-m="ביט">ביט</button>' : '') +
       '<button class="b s" data-a="payOther" data-k="' + esc(c.key) + '">' + (b > 0.004 ? 'אחר' : 'תשלום') + '</button></div>' +
-      '<div><button class="link" data-a="adjust" data-k="' + esc(c.key) + '">תיקון יתרה</button></div>' +
+      '<div><button class="adjb" data-a="adjust" data-k="' + esc(c.key) + '">תיקון יתרה</button></div>' +
       (thisWeek.length ? '<div class="bl">' + thisWeek.map(function (o) { return '<div><div class="grow"><b>השבוע: ' + esc(itemsText(o.items)) + '</b><small>' + esc([o.delivery, o.slice, o.pay].filter(Boolean).join(' · ')) + '</small></div><button class="link" data-a="editOrder" data-id="' + esc(o.id) + '">עריכה</button></div>'; }).join('') + '</div>'
         : '<button class="b p" data-a="orderFor" data-k="' + esc(c.key) + '">' + I.plus + ' הזמנה לאפייה הזאת</button>') +
       '<div class="f"><label for="cname">שם</label><input class="in" id="cname" data-e="שם" value="' + esc(e['שם']) + '"></div>' +
@@ -985,6 +988,19 @@
     D.plans = (D.plans || []).filter(function (x) { return x.id !== p.id; });
   }
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
+
+  // --- cancel an order from the payments tab, with a reason kept in the customer's notes ---
+  function shCancel() {
+    var s = S, os = payList().filter(function (o) { return keyOf(o) === s.key; });
+    var pick = os.length > 1 ? '<div class="f"><span class="lb">איזו הזמנה</span>' + opts('id', os.map(function (o) { return [o.id, itemsText(o.items) + ' · ' + nis(o.total)]; }), s.id) + '</div>'
+      : os.length ? '<div class="bl"><div><div class="grow"><b>' + esc(itemsText(os[0].items)) + '</b><small>' + esc([o0(os).delivery, nis(os[0].total)].filter(Boolean).join(' · ')) + '</small></div></div></div>' : '';
+    var paid = paidBy(s.key, payBake()) > 0.004;
+    return shHead('ביטול הזמנה · ' + esc(custName(s.key))) + '<div class="sb">' + pick +
+      '<div class="f"><label for="cwhy">סיבה</label><textarea class="in" id="cwhy" data-f="reason" rows="2" placeholder="למשל: חולה, נסעה">' + esc(s.reason) + '</textarea>' +
+      '<p class="hint">הסיבה תישמר בהערות של הלקוח. הלחמים חוזרים למלאי, וההזמנה נשמרת בלשונית "הזמנות שנמחקו".' + (paid ? ' מה שכבר שילם יישאר אצלו כזכות.' : '') + '</p></div>' +
+      '</div><div class="sf"><button class="b p red" data-a="saveCancel"' + (s.id && String(s.reason || '').trim() ? '' : ' disabled') + '>ביטול ההזמנה</button></div>';
+  }
+  function o0(os) { return os[0]; }
 
   // --- a manual fix of the balance: an old debt, a mistake. Saved as a row in "תשלומים" ---
   function shAdj() {
@@ -1256,6 +1272,7 @@
       var k = el.getAttribute('data-k'), b = TAB === 'pay' ? dueOf(k) : balance(k);
       if (b <= 0.004) return;
       addPay(k, b, el.getAttribute('data-m'), '');
+      if (TAB === 'pay' && !S) return flash(k);
       toast(custName(k) + ' שילם ' + nis(b) + ' ב' + el.getAttribute('data-m'), function () { A.unpay({getAttribute: function () { return LASTPAY; }}); });
     },
     payOther: function (el) { var k = el.getAttribute('data-k'), b = TAB === 'pay' && !S ? dueOf(k) : balance(k); openSheet({type: 'amount', key: k, due: b, amount: b > 0 ? String(b) : '', method: 'מזומן', note: '', back: S}); },
@@ -1264,7 +1281,25 @@
       if (!a) return;
       addPay(s.key, a, s.method, s.note);
       if (s.back) { S = s.back; renderSheet(); } else closeSheet();
+      if (TAB === 'pay' && !S) return flash(s.key);
       toast('נרשם ' + nis(a) + ' ב' + s.method);
+    },
+    cancelOrd: function (el) {
+      var k = el.getAttribute('data-k'), os = payList().filter(function (o) { return keyOf(o) === k; });
+      openSheet({type: 'cancel', key: k, id: os.length === 1 ? os[0].id : '', reason: ''});
+    },
+    saveCancel: function () {
+      var s = S, why = String(s.reason || '').trim();
+      if (!s.id || !why) return;
+      var drop = function (l) { return l.filter(function (x) { return x.id !== s.id; }); };
+      D.orders = drop(D.orders); if (D.prev) D.prev.orders = drop(D.prev.orders);
+      D.gifts = (D.gifts || []).filter(function (g) { return g.order !== 'order:' + s.id; });
+      send({act: 'removeOrder', id: s.id});
+      var c = custBy(s.key), line = 'ביטל הזמנה ' + dm(payBake()) + ': ' + why;
+      var notes = (c && c['הערות'] ? c['הערות'] + '\n' : '') + line;
+      if (c) c['הערות'] = notes; else D.customers.push({key: s.key, 'שם': custName(s.key), 'הערות': notes});
+      send({act: 'customer', key: s.key, fields: {'הערות': notes}});
+      closeSheet(); render(); toast('ההזמנה בוטלה והסיבה נשמרה בהערות');
     },
     adjust: function (el) { var k = el.getAttribute('data-k'); openSheet({type: 'adj', key: k, dir: 'add', amount: '', note: '', back: S}); },
     saveAdj: function () {
@@ -1390,7 +1425,12 @@
     }
   };
 
-  var LASTPAY = '';
+  var LASTPAY = '', FLASH = '', flashT;
+  // a payment from the payments tab: a small green check on the row for a moment, then the list moves on
+  function flash(key) {
+    FLASH = key; render();
+    clearTimeout(flashT); flashT = setTimeout(function () { FLASH = ''; render(); }, 1300);
+  }
   function addPay(key, amount, method, note) {
     var pid = nid('p'); LASTPAY = pid;
     var c = custBy(key);
@@ -1456,7 +1496,7 @@
     }
     if (!S) return;
     if (t.id === 'oq' || t.id === 'gq') { S.q = t.value; renderSheet(); return; }
-    if (t.hasAttribute('data-f')) { S[t.getAttribute('data-f')] = t.value; if (S.type === 'amount' || S.type === 'adj' || S.type === 'comp' || t.getAttribute('data-f') === 'total') renderSheet(); return; }
+    if (t.hasAttribute('data-f')) { S[t.getAttribute('data-f')] = t.value; if (S.type === 'amount' || S.type === 'adj' || S.type === 'cancel' || S.type === 'comp' || t.getAttribute('data-f') === 'total') renderSheet(); return; }
     if (t.hasAttribute('data-p') && S.type === 'plan') {
       var pv = t.value; if (t.type === 'datetime-local') pv = pv.replace('T', ' ');
       S.p[t.getAttribute('data-p')] = pv;
