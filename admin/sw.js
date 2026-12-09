@@ -1,7 +1,7 @@
 // keeps the app itself on the phone, so it opens even with weak reception.
 // The data comes from the sheet (and the last copy is kept by the app itself).
-var V = 'admin-v3';
-var SHELL = ['./', 'index.html', 'admin.css?v=2', 'admin.js?v=3', '../config.js?v=1', 'manifest.webmanifest', 'icons/icon-192.png', '../img/logo-head.png', 'vendor/leaflet.js?v=1', 'vendor/leaflet.css?v=1'];
+var V = 'admin-v4';
+var SHELL = ['./', 'index.html', 'admin.css?v=2', 'admin.js?v=4', '../config.js?v=1', 'manifest.webmanifest', 'icons/icon-192.png', '../img/logo-head.png', 'vendor/leaflet.js?v=1', 'vendor/leaflet.css?v=1'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });
