@@ -907,6 +907,8 @@
       '<div class="f"><label for="caddr">כתובת</label><input class="in" id="caddr" data-e="יישוב / כתובת" value="' + esc(e['יישוב / כתובת']) + '" placeholder="יישוב, רחוב ומספר"></div>' +
       '<div class="f"><span class="lb">מיקום במפה</span><div class="bl"><div><div class="grow">' + (pin ? '✓ מסומן' + (routeNo(c) ? '<small>מספר ' + routeNo(c) + ' בסדר החלוקה</small>' : '') : 'לא מסומן') + '</div>' +
         '<button class="b s' + (pin ? '' : ' p') + '" data-a="pins" data-k="' + esc(c.key) + '">' + (pin ? 'להזיז' : 'לסמן במפה') + '</button></div></div></div>' +
+      '<div class="f"><span class="lb">מסירה</span>' + opts('how', [['', 'ברכב'], ['רגלית', 'רגלית תמיד'], ['לפעמים רגלית', 'לפעמים רגלית'], ['איסוף', 'אוסף בעצמו']], e['מסירה'] || '') +
+        '<p class="hint">רגלית תמיד = לא בסבב הרכב, ברשימה נפרדת. לפעמים רגלית = בסבב, עם כפתור "רגלית" ליד השם. אוסף בעצמו = כשההזמנה לא אומרת אחרת.</p></div>' +
       '<div class="f"><label for="cdel">הערת מסירה</label><input class="in" id="cdel" data-e="הערת מסירה" value="' + esc(e['הערת מסירה']) + '" placeholder="למשל: להשאיר ליד הדלת"></div>' +
       '<div class="f"><label for="cnotes">הערות</label><textarea class="in" id="cnotes" data-e="הערות" rows="2">' + esc(e['הערות']) + '</textarea></div>' +
       '<div class="f"><span class="lb">שמירה לפני פתיחת הדף</span>' + opts('reserve', [['לא', 'לא'], ['שומר תמיד', 'בלי לשאול'], ['שואל קודם', 'שואל'], ['שואל בלי ספיישל', 'שואל, בלי ספיישל']], e['שמירה קבועה'] || 'לא') +
@@ -1186,6 +1188,8 @@
     });
     return {by: by, late: late, msg: msg, coord: coord, start: start, end: end, mins: t, last: prev, ev: ev};
   }
+  // who was moved to "on foot" today (status רגלית): out of the car round, its km and its times
+  function rWalkToday() { var st = rState(rDay()), o = {}; Object.keys(st.by).forEach(function (k) { if (st.by[k] && st.by[k].status === 'רגלית') o[k] = 1; }); return o; }
   function rLog(key, status, reason, note) {
     var ev = {id: nid('r'), time: nowStr(), bake: rDay(), key: key || '', name: key ? custName(key) : '', status: status, reason: reason || '', note: note || ''};
     (D.route = D.route || []).push(ev);
@@ -1195,12 +1199,15 @@
   function rUndo(ev) { return function () { rLog(ev.key, 'בוטל', '', ev.id); render(); }; }
 
   // ----- who is in the round -----
+  // "מסירה" in the customer card: '' = by car, 'רגלית' = always on foot, 'לפעמים רגלית', 'איסוף' = picks up
+  function howOf(c) { return String(c && c['מסירה'] || ''); }
   function isDelivery(o) {
     var d = o.delivery || '';
     if (/חלוקה/.test(d)) return true;
     if (/איסוף/.test(d)) return false;
     var c = custBy(keyOf(o));
-    return !!(c && /חלוקה/.test(c['איסוף או חלוקה'] || ''));
+    if (!c || howOf(c) === 'איסוף') return false;
+    return !!(howOf(c) || ll(c['מיקום']) || routeNo(c) || /חלוקה/.test(c['איסוף או חלוקה'] || ''));
   }
   function rLists() {
     var stops = {}, picks = {};
@@ -1210,8 +1217,11 @@
       Object.keys(o.items).forEach(function (b) { x.items[b] = (x.items[b] || 0) + o.items[b]; });
       if (o.notes) x.notes.push(o.notes);
     });
-    var arr = Object.keys(stops).map(function (k) { var s = stops[k]; s.c = custBy(k); s.ll = s.c ? ll(s.c['מיקום']) : null; s.no = routeNo(s.c); return s; });
-    return {stops: orderStops(arr), picks: Object.keys(picks).map(function (k) { var p = picks[k]; p.c = custBy(k); return p; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'he'); })};
+    var walkNow = rWalkToday();
+    var all = Object.keys(stops).map(function (k) { var s = stops[k]; s.c = custBy(k); s.ll = s.c ? ll(s.c['מיקום']) : null; s.no = routeNo(s.c); s.how = howOf(s.c); return s; });
+    var walk = all.filter(function (s) { return s.how === 'רגלית' || walkNow[s.key]; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'he'); });
+    var arr = all.filter(function (s) { return walk.indexOf(s) < 0; });
+    return {stops: orderStops(arr), walk: walk, picks: Object.keys(picks).map(function (k) { var p = picks[k]; p.c = custBy(k); return p; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'he'); })};
   }
   // the fixed order first; a customer with a pin but no number goes where it adds the least driving
   function orderStops(arr) {
@@ -1324,11 +1334,14 @@
     var list = '<div class="card"><div class="ch"><h2>הסבב</h2><span class="mut sm">לפי הסדר</span></div>' +
       (inRound.map(function (s) { return stopRow(s, num[s.key], st, false); }).join('') || '<p class="empty">אין הזמנות עם חלוקה.</p>') +
       (back.length ? '<div class="grp"><span>לחזור אליהם</span><span>' + back.length + '</span></div>' + back.map(function (s) { return stopRow(s, num[s.key], st, false); }).join('') : '') + '</div>';
+    var walk = R.walk.length ? '<div class="card"><div class="ch"><h2>רגלית</h2><span class="mut sm">' + R.walk.length + ' · לא בסבב הרכב</span></div>' +
+      R.walk.map(function (s) { return stopRow(s, 0, st, 'walk'); }).join('') + '</div>' : '';
     var picks = R.picks.length ? '<div class="card"><div class="ch"><h2>אוספים בעצמם</h2><span class="mut sm">' + R.picks.length + '</span></div>' +
       R.picks.map(function (p) { return stopRow(p, 0, st, true); }).join('') + '</div>' : '';
-    return '<div class="grid two"><div class="col">' + head + plan + map + '</div><div class="col">' + list + picks + '</div></div>';
+    return '<div class="grid two"><div class="col">' + head + plan + map + '</div><div class="col">' + list + walk + picks + '</div></div>';
   }
   function stopRow(s, n, st, pickup) {
+    var onFoot = pickup === 'walk'; if (onFoot) pickup = false;
     var e = st.by[s.key], cls = e && ST[e.status] ? ST[e.status][1] : '';
     var tag = e && ST[e.status] ? ' <span class="tag ' + cls + '">' + ST[e.status][0] + (e.reason ? ': ' + esc(e.reason) : '') + ' ' + hm(e.time) + '</span>' : '';
     var late = st.late[s.key] && !(e && e.status === 'מתעכב') ? ' <span class="tag w">התעכב</span>' : '';
@@ -1344,12 +1357,15 @@
       var l2 = msgLink('בדרך', s.key);
       wa = l2 ? '<a class="b s wa' + (sent['בדרך'] ? '' : ' on') + '" href="' + esc(l2) + '" target="_blank" rel="noopener" data-a="rmsg" data-k="' + esc(s.key) + '" data-v="בדרך">' + I.wa + (sent['בדרך'] ? '✓' : 'עוד 5 דק׳') + '</a>' : '';
     }
-    var main = open ? '<button class="b s p" data-a="rset" data-k="' + esc(s.key) + '" data-v="' + (pickup ? 'נאסף' : 'נמסר') + '">' + (pickup ? 'נאסף' : 'מסרתי') + '</button>' : '';
+    var main = !open ? '' : onFoot ? '<button class="b s p" data-a="rset" data-k="' + esc(s.key) + '" data-v="רגלית">מסרתי</button>' :
+      (s.how === 'לפעמים רגלית' ? '<button class="b s" data-a="rset" data-k="' + esc(s.key) + '" data-v="רגלית">🚶 רגלית</button>' : '') +
+      '<button class="b s p" data-a="rset" data-k="' + esc(s.key) + '" data-v="' + (pickup ? 'נאסף' : 'נמסר') + '">' + (pickup ? 'נאסף' : 'מסרתי') + '</button>';
+    if (onFoot) { eta = ''; wa = ''; }
     return '<div class="stop' + (open ? '' : ' done') + '" data-key="s' + esc(s.key) + (pickup ? 'p' : '') + '">' +
-      (pickup ? '' : '<span class="no ' + cls + '">' + n + '</span>') +
+      (pickup || onFoot ? '' : '<span class="no ' + cls + '">' + n + '</span>') +
       '<div class="grow"><b>' + esc(s.name) + '</b>' + (tag || late || t ? '<span class="stl">' + tag + late + t + '</span>' : '') + '<small>' + esc(itemsText(s.items)) + (pickup && s.area === NODEL ? ' · לא צוין איסוף או חלוקה' : '') + '</small>' +
       (eta ? '<small class="eta">בסביבות ' + eta + (sent['תיאום'] ? ' · נשלחה הודעה ' + hm(sent['תיאום']) : '') + '</small>' : '') +
-      (note ? '<small class="nt">' + esc(note) + '</small>' : '') + (!pickup && !s.ll ? '<small class="warnt">אין נעץ במפה</small>' : '') + '</div>' + wa + main +
+      (note ? '<small class="nt">' + esc(note) + '</small>' : '') + (!pickup && !onFoot && !s.ll ? '<small class="warnt">אין נעץ במפה</small>' : '') + '</div>' + wa + main +
       '<button class="ib" data-a="rmore" data-k="' + esc(s.key) + '" data-p="' + (pickup ? 1 : 0) + '" aria-label="עוד אפשרויות">⋯</button></div>';
   }
   // ----- status sheet -----
@@ -1657,7 +1673,7 @@
         var k = {mode: 'מצב', special: 'ספיישל השבוע'}[f];
         if (f === 'special' && v === 'בלי ספיישל') v = '';
         S.v[k] = v; S.changed[k] = 1; S.dirty = true;
-      } else if (S.type === 'cust') { S.edit['שמירה קבועה'] = v === 'לא' ? '' : v; S.dirty = true; }
+      } else if (S.type === 'cust') { if (f === 'how') S.edit['מסירה'] = v; else S.edit['שמירה קבועה'] = v === 'לא' ? '' : v; S.dirty = true; }
       else if (S.type === 'gift') S.gtype = v;
       else if (S.type === 'give') { if (f === 'gbread') { S.bread = v; var ga = asideOrder(); if (ga && ga.items[v]) S.from = v; } else S.from = v; }
       else if (S.type === 'comp') { if (f === 'ctype') S.ctype = v; else if (f === 'cbread') S.cbread = v; }
@@ -1815,7 +1831,7 @@
     cust: function (el) {
       var c = custBy(el.getAttribute('data-k')) || {};
       openSheet({type: 'cust', key: el.getAttribute('data-k'), dirty: false, edit: {'שם': c['שם'] || '', 'טלפון': c['טלפון'] || '', 'יישוב / כתובת': c['יישוב / כתובת'] || '', 'הערת מסירה': c['הערת מסירה'] || '', 'הערות': c['הערות'] || '',
-        'שמירה קבועה': c['שמירה קבועה'] || '', 'לחם קבוע': c['לחם קבוע'] || '', 'יום הולדת': c['יום הולדת'] || ''}});
+        'שמירה קבועה': c['שמירה קבועה'] || '', 'לחם קבוע': c['לחם קבוע'] || '', 'יום הולדת': c['יום הולדת'] || '', 'מסירה': c['מסירה'] || ''}});
     },
     std: function (el) {
       var parts = String(S.edit['לחם קבוע'] || '').split(';'), it = parseItems(parts[0]), n = el.getAttribute('data-n');
