@@ -440,7 +440,7 @@
     var byM = {}; D.payments.forEach(function (p) { if (p.bake === day && !isAdj(p)) byM[p.method] = (byM[p.method] || 0) + p.amount; });
     var mtxt = Object.keys(byM).map(function (k) { return k + ' ' + nis(byM[k]); }).join(' · ');
     var pq = norm(sub.pq || '');
-    var shown = rows.filter(function (r) { return r.key === FLASH || !pq || norm(r.name).indexOf(pq) >= 0 || (phone9(pq) && phone9(r.phone) === phone9(pq)); }).filter(function (r) { return r.key === FLASH || f === 'all' || (f === 'open' ? r.bal > 0.004 : r.bal <= 0.004); })
+    var shown = rows.filter(function (r) { return !pq || norm(r.name).indexOf(pq) >= 0 || (phone9(pq) && phone9(r.phone) === phone9(pq)); }).filter(function (r) { return f === 'all' || (f === 'open' ? r.bal > 0.004 : r.bal <= 0.004); })
       .sort(function (a, b) { return (a.old ? 1 : 0) - (b.old ? 1 : 0) || a.name.localeCompare(b.name, 'he'); });
     var which = D.prev ? '<div class="seg" style="flex:0 1 auto">' + [['', dayLabel(D.bake)], ['prev', dayLabel(D.prev.day) + ' (קודמת)']].map(function (x) {
       return '<button data-a="sub" data-s="pd" data-v="' + x[0] + '" aria-pressed="' + ((x[0] === 'prev') === prev) + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>' : '';
@@ -472,7 +472,7 @@
     (D.gifts || []).forEach(function (g) {
       if (g.key === r.key && g.type === DISCOUNT && g.bake === day) extra.push('<span class="tag a">פיצוי ' + nis(g.value) + '</span><button class="x" data-a="ungift" data-g="' + esc(g.gid || g.order) + '">ביטול</button>');
     });
-    return '<div class="pr ' + (done ? 'done' : '') + (r.key === FLASH ? ' flash' : '') + '">' + (r.key === FLASH ? '<span class="okm" aria-label="נרשם">' + I.ok + '</span>' : '') + '<div class="top2"><div class="grow"><button class="nm" data-a="cust" data-k="' + esc(r.key) + '">' + esc(r.name) + '</button><span class="oi">' + esc(info) + '</span></div>' +
+    return '<div class="pr ' + (done ? 'done' : '') + '"><div class="top2"><div class="grow"><button class="nm" data-a="cust" data-k="' + esc(r.key) + '">' + esc(r.name) + '</button><span class="oi">' + esc(info) + '</span></div>' +
       '<div style="text-align:left"><div class="amt">' + (done ? (r.bal < -0.004 ? '<span class="tag g">זכות ' + nis(-r.bal) + '</span>' : '<span class="tag g">✓ שולם</span>') : nis(r.bal)) + '</div>' +
       (!r.old && r.bal !== r.total && !done ? '<div class="sm mut">' + (onPrev() ? 'באפייה הזאת ' : 'השבוע ') + nis(r.total) + '</div>' : '') + '</div></div>' +
       (extra.length ? '<div class="paid">' + extra.join('') + '</div>' : '') +
@@ -1425,11 +1425,13 @@
     }
   };
 
-  var LASTPAY = '', FLASH = '', flashT;
-  // a payment from the payments tab: a small green check on the row for a moment, then the list moves on
-  function flash(key) {
-    FLASH = key; render();
-    clearTimeout(flashT); flashT = setTimeout(function () { FLASH = ''; render(); }, 1300);
+  var LASTPAY = '';
+  // a payment from the payments tab: just a small green check for a moment, on its own
+  function flash() {
+    render();
+    var old = document.querySelector('.okm'); if (old) old.remove();
+    var m = document.createElement('div'); m.className = 'okm'; m.setAttribute('role', 'status'); m.setAttribute('aria-label', 'נרשם'); m.innerHTML = I.ok;
+    document.body.appendChild(m); setTimeout(function () { m.remove(); }, 1100);
   }
   function addPay(key, amount, method, note) {
     var pid = nid('p'); LASTPAY = pid;
