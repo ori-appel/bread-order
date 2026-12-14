@@ -16,7 +16,7 @@
  */
 var TZ = 'Asia/Jerusalem';
 var SH = {settings: 'הגדרות', menu: 'תפריט', orders: 'הזמנות', drafts: 'לא הושלמו', byBread: 'לפי לחם', week: 'השבוע',
-  customers: 'לקוחות', history: 'היסטוריה', aliases: 'איחוד לקוחות', gifts: 'פינוקים', names: 'שמות שבחרת'};
+  customers: 'לקוחות', history: 'היסטוריה', aliases: 'איחוד לקוחות', gifts: 'פינוקים', names: 'שמות שבחרת', direct: 'מכירות ישירות'};
 // gifts and compensations, typed by hand in "פינוקים". The number is the default ₪ value when the cell is left empty.
 var GIFT_TYPES = [['לחם מתנה', 24], ['חצי לחם מתנה', 12], ['לחם חינם כפיצוי', 24], ['הנחה כפיצוי', 0]];
 var DELIVERY = ['איסוף ממכמורת', 'חלוקה במכמורת', 'חלוקה בגוש ויתקין'];
@@ -453,8 +453,13 @@ var HISTORY_FILES = [
 var HIST_HEAD = ['תאריך', 'שם', 'טלפון', 'לחמים', 'יחידות', 'סה״כ ₪', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'קובץ'];
 var CRM_CALC = ['טלפון', 'שם', 'שמות נוספים', 'סטטוס', 'הזמנות', 'לחמים', 'סה״כ ₪', 'ממוצע להזמנה', 'לקוח מאז',
   'הזמנה אחרונה', 'שעת הזמנה אחרונה', 'ימים מאז', 'כל כמה שבועות', 'מועדף 1', 'מועדף 2', 'מועדף 3',
-  'איסוף או חלוקה', 'פרוסה', 'תשלום מועדף', 'מכשיר', 'הגיע מ', 'פינוקים', 'שווי פינוקים ₪', 'פינוק אחרון', 'מזהה'];
-var CRM_MANUAL = ['הערות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו', 'הערת מסירה', 'שמירה קבועה', 'לחם קבוע', 'טלפון עדכני', 'מיקום', 'סדר חלוקה', 'מסירה'];
+  'איסוף או חלוקה', 'פרוסה', 'תשלום מועדף', 'מכשיר', 'הגיע מ', 'פינוקים', 'שווי פינוקים ₪', 'פינוק אחרון',
+  'שילם ₪', 'יתרה ₪', 'מכירות ישירות', 'הזמנות אחרונות', 'מזהה'];
+var CRM_MANUAL = ['הערות', 'יישוב / כתובת', 'יום הולדת', 'איך הגיע אלינו', 'הערת מסירה', 'שמירה קבועה', 'לחם קבוע', 'טלפון עדכני', 'מיקום', 'סדר חלוקה', 'מסירה', 'נוסף ידנית'];
+// bread sold outside the order page (handed over directly), added from the manager app. Counts for the customer and in the stats,
+// never touches the stock of the order page. "מזהה תשלום" = the payment recorded with it, when it was paid on the spot.
+var DIRECT_HEAD = ['תאריך', 'לקוח', 'שם', 'לחמים', 'יחידות', 'סה״כ ₪', 'הערה', 'נרשם ב', 'מזהה', 'מזהה תשלום'];
+var SRC_LABEL = {'אתר': 'דף ההזמנות', 'ידני': 'ידני', 'ישירה': 'מכירה ישירה', 'היסטוריה': 'טופס ישן'};
 var NOT_CUSTOMER = 'לא לקוח';
 // the starting rules, from the merge we agreed on in the analysis. Added once, editable in "איחוד לקוחות".
 var DEFAULT_ALIASES = [
@@ -513,7 +518,7 @@ var BREAD_KEYS = [['תאנים', 'תאנים ופרג'], ['פרג', 'אגוזי 
   ['איטלקי', 'איטלקי'], ['חלפיניו', 'חלפיניו גאודה'], ['חצי חצי', 'צימוקים אגוזים'], ['צימוקים', 'צימוקים אגוזים'],
   ['בצל', 'בצל מקורמל'], ['פולנטה', 'פולנטה פלפל שחור'], ['באגט', 'באגט'], ['בייגל', 'בייגל'], ['פרעצל', 'פרעצל'],
   ['100% מלא', 'מלא']];
-var ROW_KEYS_ = {}, LAST_ITEMS_ = {}, RECENT_ITEMS_ = {}, NAME_KEYS_ = {}; // filled by computeCustomers_
+var ROW_KEYS_ = {}, LAST_ITEMS_ = {}, RECENT_ITEMS_ = {}, NAME_KEYS_ = {}, HIST_ = {}, BREADS_ = {}; // filled by computeCustomers_
 var ORDER_COLS = ['זמן', 'תאריך אפייה', 'שם', 'טלפון', 'איסוף או חלוקה', 'פרוסה', 'תשלום', 'הערה', 'סה״כ ₪', 'מקור', 'מכשיר', 'מזהה', 'ביקור', 'הגיע מ', 'פינוק'];
 
 // a name you type in "לקוחות" is kept: it is saved here (by customer) and wins over the calculated name.
@@ -623,6 +628,7 @@ function setupCustomers_() {
     gs.getRange('D1').setNote('כמה שקלים ויתרת. הנחה של 3 ש״ח = 3. אם משאירים ריק: לחם = 24, חצי לחם = 12.');
     gs.setColumnWidth(2, 160); gs.setColumnWidth(3, 150); gs.setColumnWidth(5, 300);
   }
+  directSheet_();
   // refresh every 10 minutes, so new orders show up without doing anything
   var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'rebuildCustomers'; });
   if (!has) ScriptApp.newTrigger('rebuildCustomers').timeBased().everyMinutes(10).create();
@@ -630,6 +636,22 @@ function setupCustomers_() {
     try { importHistory(); } catch (err) { Logger.log('ייבוא ההיסטוריה נכשל: ' + err); }
   }
   rebuildCustomers();
+}
+
+function directSheet_() {
+  var ss = ss_(), ds = ss.getSheetByName(SH.direct);
+  if (ds) return ds;
+  ds = ss.insertSheet(SH.direct);
+  ds.setRightToLeft(true);
+  ds.getRange(1, 1, 1, DIRECT_HEAD.length).setValues([DIRECT_HEAD]);
+  styleHeader_(ds, DIRECT_HEAD.length);
+  ds.setFrozenRows(1);
+  ds.getRange('A:C').setNumberFormat('@');
+  ds.getRange('H:J').setNumberFormat('@');
+  ds.getRange('A1').setNote('לחמים שמכרת מחוץ לדף ההזמנות. נרשם מכרטיס הלקוח באפליקציה ("מכרתי לו לחם"). נספר בלקוחות ובנתונים, לא במלאי.');
+  ds.getRange('B1').setNote('הלקוח: טלפון (9 ספרות בלי 0) או שם:...');
+  ds.setColumnWidth(4, 220); ds.setColumnWidth(7, 220);
+  return ds;
 }
 
 /** קורא את 4 קבצי ההזמנות הישנים ובונה מחדש את הלשונית "היסטוריה". אפשר להריץ שוב בכל עת. */
@@ -730,7 +752,11 @@ function rebuildCustomers() {
       var calc = CRM_CALC.map(function () { return ''; });
       calc[CRM_CALC.indexOf('מזהה')] = id;
       calc[CRM_CALC.indexOf('שם')] = old.filter(function (r) { return String(r[idCol]) === id; })[0][head.indexOf('שם')] || '';
-      calc[CRM_CALC.indexOf('סטטוס')] = 'אוחד או נמחק';
+      var r0 = old.filter(function (r) { return String(r[idCol]) === id; })[0];
+      var manual = head.indexOf('נוסף ידנית') >= 0 && r0[head.indexOf('נוסף ידנית')] !== '';
+      // a customer you added by hand stays a customer until the first order
+      calc[CRM_CALC.indexOf('סטטוס')] = manual ? 'חדש' : 'אוחד או נמחק';
+      if (manual && /^\d{9}$/.test(id)) calc[CRM_CALC.indexOf('טלפון')] = '0' + id.slice(0, 2) + '-' + id.slice(2);
       add(id, calc);
     });
     var rank = {'קבוע': 1, 'חדש': 2, 'מזדמן': 3, 'רדום': 4};
@@ -755,7 +781,7 @@ function computeCustomers_() {
       if (!r[1] && !r[2]) return;
       var d = ymd_(r[0]);
       recs.push({day: d.day, when: d.day, time: '', name: r[1], phone: r[2], items: parseItems_(r[3]),
-        total: Number(String(r[5]).replace(/[^\d.]/g, '')) || 0, delivery: r[6], slice: r[7], pay: r[8], device: '', src: ''});
+        total: Number(String(r[5]).replace(/[^\d.]/g, '')) || 0, delivery: r[6], slice: r[7], pay: r[8], device: '', src: '', kind: 'היסטוריה'});
     });
   }
   // the order page (and reservations added by hand)
@@ -775,17 +801,17 @@ function computeCustomers_() {
     var pick = function (n) { return oc(n) >= 0 ? r[oc(n)] : ''; };
     recs.push({id: pick('מזהה'), row: i + 2, day: bake.day || t.day, when: t.day || bake.day, time: t.time, name: name, phone: phone, items: items,
       total: Number(String(pick('סה״כ ₪')).replace(/[^\d.]/g, '')) || 0, delivery: pick('איסוף או חלוקה'),
-      slice: pick('פרוסה'), pay: pick('תשלום'), device: device_(pick('מכשיר')), src: pick('הגיע מ')});
+      slice: pick('פרוסה'), pay: pick('תשלום'), device: device_(pick('מכשיר')), src: pick('הגיע מ'), kind: pick('מקור')});
   });
 
   // gifts typed by hand: the customer is picked from the list (or a phone is typed)
   var gs = ss.getSheetByName(SH.gifts);
   if (gs && gs.getLastRow() > 1) {
-    gs.getRange(2, 1, gs.getLastRow() - 1, 4).getDisplayValues().forEach(function (r) {
+    gs.getRange(2, 1, gs.getLastRow() - 1, Math.max(6, Math.min(gs.getLastColumn(), 7))).getDisplayValues().forEach(function (r) {
       if (!r[1]) return;
       var type = String(r[2]).trim(), val = String(r[3]).replace(/[^\d.]/g, '');
       var def = GIFT_TYPES.filter(function (t) { return t[0] === type; })[0];
-      recs.push({gift: true, giftDay: ymd_(r[0]).day, giftType: type, giftValue: val ? Number(val) : (def ? def[1] : 0),
+      recs.push({gift: true, giftDay: ymd_(r[0]).day, giftBake: ymd_(r[5]).day || '', giftType: type, giftValue: val ? Number(val) : (def ? def[1] : 0),
         day: '', when: '', time: '', name: r[1], phone: phone9_(r[1]) ? r[1] : '', items: {}, total: 0});
     });
   }
@@ -886,14 +912,29 @@ function computeCustomers_() {
     });
   });
 
+  // bread sold directly: the customer was picked in the app, so the key is already known
+  var ds = ss.getSheetByName(SH.direct);
+  if (ds && ds.getLastRow() > 1) {
+    ds.getRange(2, 1, ds.getLastRow() - 1, DIRECT_HEAD.length).getDisplayValues().forEach(function (r) {
+      var k = String(r[1]).trim();
+      if (!k) return;
+      k = /^\d{9}$/.test(k) ? follow(top(k)) : k;
+      var d = ymd_(r[0]).day;
+      recs.push({id: r[8], day: d, when: d, time: '', name: r[2], phone: '', items: parseItems_(r[3]), byPhone: true, direct: true,
+        total: Number(String(r[5]).replace(/[^\d.]/g, '')) || 0, kind: 'ישירה', key: k});
+    });
+  }
+
   // for the manager app: the customer of each order, the last order of each customer, and known names
-  ROW_KEYS_ = {}; LAST_ITEMS_ = {}; RECENT_ITEMS_ = {}; NAME_KEYS_ = full;
+  ROW_KEYS_ = {}; LAST_ITEMS_ = {}; RECENT_ITEMS_ = {}; NAME_KEYS_ = full; HIST_ = {}; BREADS_ = {};
   var lastWhen = {};
   recs.forEach(function (o) {
     if (!o.key || o.key === NOT_CUSTOMER || o.gift) return;
     if (o.id && !ROW_KEYS_[o.id]) ROW_KEYS_[o.id] = o.key;
     if (o.row && !ROW_KEYS_['#' + o.row]) ROW_KEYS_['#' + o.row] = o.key;
-    if (o.share || !Object.keys(o.items).length) return;
+    if (Object.keys(o.items).length) (HIST_[o.key] = HIST_[o.key] || []).push([o.day || o.when, itemsText_(o.items), Math.round(o.total * (o.share || 1) * 10) / 10,
+      SRC_LABEL[o.kind] || (o.kind ? o.kind : 'דף ההזמנות'), o.id || '', o.share ? 1 : 0, o.time || '']);
+    if (o.direct || o.share || !Object.keys(o.items).length) return;
     var w = (o.when || '') + ' ' + (o.time || '');
     (RECENT_ITEMS_[o.key] = RECENT_ITEMS_[o.key] || []).push({w: w, items: o.items});
     if (!lastWhen[o.key] || w >= lastWhen[o.key]) {
@@ -906,6 +947,28 @@ function computeCustomers_() {
   Object.keys(RECENT_ITEMS_).forEach(function (k) {
     RECENT_ITEMS_[k] = RECENT_ITEMS_[k].sort(function (a, b) { return a.w < b.w ? 1 : a.w > b.w ? -1 : 0; }).slice(0, 6).map(function (x) { return x.items; });
   });
+
+  Object.keys(HIST_).forEach(function (k) {
+    HIST_[k].sort(function (a, b) { var x = a[0] + ' ' + a[6], y = b[0] + ' ' + b[6]; return x < y ? 1 : x > y ? -1 : 0; });
+  });
+
+  // ----- money: what was charged since payments are tracked, and what was paid -----
+  var track = settings_()['מעקב תשלומים מתאריך'] || bakeDate_();
+  var charged = {}, paid = {};
+  recs.forEach(function (o) {
+    if (!o.key || o.key === NOT_CUSTOMER) return;
+    if (o.gift) { if (o.giftType === 'הנחה כפיצוי' && o.giftBake && o.giftBake >= track) paid[o.key] = (paid[o.key] || 0) + (o.giftValue || 0); return; }
+    if (o.day && o.day >= track) charged[o.key] = (charged[o.key] || 0) + o.total * (o.share || 1);
+  });
+  var ps = ss.getSheetByName('תשלומים'); // the payments of the manager app
+  if (ps && ps.getLastRow() > 1) {
+    ps.getRange(2, 1, ps.getLastRow() - 1, 5).getDisplayValues().forEach(function (r) {
+      var k = String(r[2]).trim() || (r[3] ? (NAME_KEYS_[norm_(r[3])] || 'שם:' + norm_(r[3])) : '');
+      if (!k) return;
+      if (/^\d{9}$/.test(k)) k = follow(top(k));
+      paid[k] = (paid[k] || 0) + (Number(String(r[4]).replace(/[^\d.\-]/g, '')) || 0);
+    });
+  }
 
   // ----- add it up -----
   var C = {};
@@ -974,9 +1037,15 @@ function computeCustomers_() {
       'איסוף או חלוקה': most_(c.del), 'פרוסה': most_(c.slice), 'תשלום מועדף': most_(c.pay),
       'מכשיר': c.device, 'הגיע מ': c.src,
       'פינוקים': c.gifts || '', 'שווי פינוקים ₪': c.gifts ? Math.round(c.giftSum) : '', 'פינוק אחרון': c.giftLast.trim(),
+      // before payments were tracked everything counts as paid
+      'שילם ₪': Math.round(c.total - (charged[k] || 0) + (paid[k] || 0)),
+      'יתרה ₪': Math.round(((charged[k] || 0) - (paid[k] || 0)) * 100) / 100,
+      'מכירות ישירות': (HIST_[k] || []).filter(function (h) { return h[3] === SRC_LABEL['ישירה']; }).length || '',
+      'הזמנות אחרונות': (HIST_[k] || []).slice(0, 3).map(function (h) { return dmy_(h[0]) + ': ' + h[1]; }).join(' · '),
       'מזהה': k
     };
     if (NAMES[k]) { v['שמות נוספים'] = [v['שם']].concat(names.slice(1, 3)).filter(function (x) { return x && x !== NAMES[k]; }).join(', '); v['שם'] = NAMES[k]; }
+    BREADS_[k] = c.items;
     out[k] = {total: c.total, row: CRM_CALC.map(function (h) { return v[h] === undefined ? '' : v[h]; })};
   });
   return out;
@@ -1026,6 +1095,7 @@ function digitDiff_(a, b) {
   for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
   return n;
 }
+function dmy_(d) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ''); return m ? +m[3] + '.' + +m[2] : String(d || ''); }
 function r1_(x) { return Math.round(x * 10) / 10; }
 function tally_(t, v) { v = String(v || '').trim(); if (v) t[v] = (t[v] || 0) + 1; }
 function most_(t) { return Object.keys(t).sort(function (a, b) { return t[b] - t[a]; })[0] || ''; }

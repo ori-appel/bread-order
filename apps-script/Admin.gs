@@ -31,6 +31,7 @@ function admin_(body) {
   try {
     if (body.act === 'load') return adminLoad_();
     if (body.act === 'day') return adminDay_(String(body.bake || ''));
+    if (body.act === 'hist') return admHist_(String(body.key || ''));
     if (body.act === 'advance') { var adv = advanceBake_(true); if (adv.ok) adv.load = adminLoad_(); return adv; }
     var lock = LockService.getDocumentLock();
     if (!lock.tryLock(30000)) return {ok: false, error: 'busy'};
@@ -50,6 +51,8 @@ function admin_(body) {
         case 'unplan': res = admUnplan_(body.id); break;
         case 'route': res = admRoute_(body.ev || {}); break;
         case 'routeOrder': res = admRouteOrder_(body.keys || []); break;
+        case 'direct': res = admDirect_(body.sale || {}); break;
+        case 'undirect': res = admUndirect_(body.id); break;
         default: return {ok: false, error: 'act'};
       }
       SpreadsheetApp.flush();
@@ -221,6 +224,9 @@ function adminLoad_() {
       if (track && o.bake >= track && o.key) charged[o.key] = (charged[o.key] || 0) + o.total;
     }
   });
+  // bread sold directly: every sale since payments are tracked is charged (the payment, if any, is its own row)
+  var direct = directList_();
+  direct.forEach(function (d) { if (track && d.day >= track && d.key) charged[d.key] = (charged[d.key] || 0) + d.total; });
   // the bake before this one stays at hand (who ordered, what, who paid) until the next switch
   var prevDay = before.reduce(function (m, o) { return o.src !== ASIDE && o.bake > m ? o.bake : m; }, '');
   var prev = prevDay ? {day: prevDay, label: label_(prevDay), orders: before.filter(function (o) { return o.bake === prevDay; })} : null;
@@ -271,14 +277,14 @@ function adminLoad_() {
 
   return {ok: true, now: Date.now(), bake: bake, bakeLabel: label_(bake), settings: set, settingsRows: settingsRows,
     menu: menu, orders: orders, customers: customers, charged: charged, payments: payments, drafts: drafts,
-    gifts: gifts, track: track, prev: prev, plans: plans_(), stats: adminStats_(), payMethods: PAY_METHODS, giftTypes: GIFT_TYPES, delivery: DELIVERY,
+    gifts: gifts, track: track, prev: prev, direct: direct, plans: plans_(), stats: adminStats_(), payMethods: PAY_METHODS, giftTypes: GIFT_TYPES, delivery: DELIVERY,
     route: routeLog_()};
 }
 
 // numbers per bake day for the stats screen (weeks and months): the old forms and the order page. Cached 10 minutes.
 function adminStats_() {
   var cache = CacheService.getScriptCache();
-  var hit = cache.get('admin-stats-v3');
+  var hit = cache.get('admin-stats-v4');
   if (hit) return JSON.parse(hit);
   var ss = ss_();
   var days = {};
@@ -302,9 +308,19 @@ function adminStats_() {
     if (o.src === ASIDE || !(o.name || o.phone)) return; // bread set aside is not a sale
     add(o.bake, o.items, o.total);
   });
+  // a direct sale counts in the bake day it was sold after (the week it belongs to), not as a bake day of its own
+  var bakes = Object.keys(days).sort();
+  directList_().forEach(function (s) {
+    var at = '';
+    for (var i = bakes.length - 1; i >= 0; i--) if (bakes[i] <= s.day) { at = bakes[i]; break; }
+    if (!at) return;
+    var d = days[at];
+    d.total += s.total;
+    Object.keys(s.items).forEach(function (b) { var k = breadName_(b); d.units += s.items[b]; d.items[k] = (d.items[k] || 0) + s.items[b]; });
+  });
   var list = Object.keys(days).sort().map(function (k) { var d = days[k]; d.total = Math.round(d.total); d.units = r1_(d.units); return d; });
   var out = {days: list.slice(-80)};
-  try { cache.put('admin-stats-v3', JSON.stringify(out), 600); } catch (e) {}
+  try { cache.put('admin-stats-v4', JSON.stringify(out), 600); } catch (e) {}
   return out;
 }
 
@@ -385,6 +401,51 @@ function admOrder_(o) {
   sh.getRange(r, idc + 1).setNumberFormat('@');
   if (!o.aside) logOrderGifts_(row[idc], phone || name, gift, o.giftType, row[header.indexOf('תאריך אפייה')]);
   return {ok: true, id: row[idc]};
+}
+
+// ---------- bread sold outside the order page ----------
+function directList_() {
+  var ds = ss_().getSheetByName(SH.direct), out = [];
+  if (!ds || ds.getLastRow() < 2) return out;
+  ds.getRange(2, 1, ds.getLastRow() - 1, DIRECT_HEAD.length).getDisplayValues().forEach(function (r) {
+    if (!r[1] || !r[8]) return;
+    out.push({day: ymd_(r[0]).day || String(r[0]).trim(), key: String(r[1]).trim(), name: r[2], items: parseItems_(r[3]),
+      total: Number(String(r[5]).replace(/[^\d.]/g, '')) || 0, note: r[6], id: r[8], pid: r[9]});
+  });
+  return out;
+}
+// add or change a direct sale (the same id = the same row)
+function admDirect_(b) {
+  var ds = directSheet_();
+  var id = clean_(b.id, 40) || newId_('d'), key = clean_(b.key, 60), items = items_(b.items);
+  var day = /^\d{4}-\d\d-\d\d$/.test(b.day) ? b.day : Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  if (!key) return {ok: false, error: 'invalid', message: 'חסר לקוח'};
+  if (!Object.keys(items).length) return {ok: false, error: 'invalid', message: 'לא נבחרו לחמים'};
+  var u = 0; Object.keys(items).forEach(function (k) { u += items[k]; });
+  var total = Math.max(0, Math.round((Number(b.total) || 0) * 100) / 100);
+  var r = findCol_(ds, 9, id);
+  var row = [day, key, safe_(clean_(b.name, 60)), itemsText_(items), u, total, safe_(clean_(b.note, 200)),
+    r ? ds.getRange(r, 8).getDisplayValue() : Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'), id, clean_(b.pid, 40)];
+  if (!r) r = ds.getLastRow() + 1;
+  ds.getRange(r, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
+  ds.getRange(r, 5, 1, 2).setNumberFormat('0.##').setValues([[u, total]]);
+  CacheService.getScriptCache().remove('admin-stats-v4');
+  return {ok: true, id: id};
+}
+function admUndirect_(id) {
+  var ds = directSheet_(), r = id ? findCol_(ds, 9, id) : 0;
+  if (r) ds.deleteRow(r);
+  CacheService.getScriptCache().remove('admin-stats-v4');
+  return {ok: true};
+}
+// every order of one customer, newest first, and how many of each bread (for the customer card)
+function admHist_(key) {
+  if (!key) return {ok: false, error: 'invalid'};
+  computeCustomers_();
+  var h = (HIST_[key] || []).map(function (x) { return {day: x[0], items: x[1], total: x[2], src: x[3], id: x[4], shared: !!x[5]}; });
+  var br = BREADS_[key] || {}, breads = {};
+  Object.keys(br).forEach(function (b) { breads[b] = Math.round(br[b] * 10) / 10; });
+  return {ok: true, key: key, orders: h, breads: breads};
 }
 
 // a removed order is kept in "הזמנות שנמחקו", so nothing is lost
