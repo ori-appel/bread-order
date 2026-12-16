@@ -58,15 +58,24 @@ function doPost(e) {
 function placeOrder_(body) {
   var o = validate_(body);
   if (o.error) return {ok: false, error: 'invalid', message: o.error};
+  // Quick answer without waiting in the queue: if the menu we already know says a bread is gone, say so right away.
+  // (The cached menu can only show MORE bread than is really left, never less, so this never turns away a good order.
+  // The real check is still the one inside the lock below.)
+  var pre = quickCheck_(o);
+  if (pre) return pre;
   var lock = LockService.getScriptLock();
   // Every order waits its turn here, so two people can never buy the same last loaf.
+  // Inside the lock we only read, check and write one row; everything else happens after the lock is released.
   if (!lock.tryLock(45000)) return {ok: false, error: 'busy'};
+  var st, total = 0, short = [], dup = null;
   try {
-    var st = state_();
+    st = state_();
     if (!st.open) return {ok: false, error: 'closed', state: publicState_(st)};
-    var byName = {};
+    // the same order sent twice (the answer got lost on the way back and the page tried again): don't write it again
+    dup = findOrderSid_(st, o.sid);
+    if (dup) return {ok: true, total: dup.total, dup: true, state: publicState_(st)};
+    var byName = {}, over = [];
     st.breads.forEach(function (b) { byName[b.name] = b; });
-    var short = [], over = [], total = 0;
     Object.keys(o.items).forEach(function (name) {
       var b = byName[name];
       if (st.maxEach && o.items[name] > st.maxEach) { over.push(name); return; }
@@ -74,41 +83,75 @@ function placeOrder_(body) {
       total += o.items[name] * b.price;
     });
     if (over.length) return {ok: false, error: 'max', max: st.maxEach, state: publicState_(st)};
-    if (short.length) {
-      saveDraft_({sid: o.sid, name: o.name, phone: o.phone, device: o.device, items: o.items, reason: 'אזל בזמן ההזמנה: ' + short.join(', ')}, true);
-      return {ok: false, error: 'stock', short: short, state: publicState_(st)};
+    if (!short.length) {
+      var sh = ss_().getSheetByName(SH.orders);
+      var header = st.ordersHeader.slice();
+      while (header.length && !header[header.length - 1]) header.pop();
+      var need = Object.keys(o.items).concat(['מכשיר', 'מזהה', 'ביקור', 'הגיע מ']).filter(function (n) { return header.indexOf(n) < 0; });
+      if (need.length) header = ensureColumns_(sh, need);
+      var row = header.map(function (h) {
+        switch (h) {
+          case 'זמן': return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+          case 'תאריך אפייה': return st.bakeDate;
+          case 'שם': return o.name;
+          case 'טלפון': return o.phone;
+          case 'איסוף או חלוקה': return o.delivery;
+          case 'פרוסה': return o.slice;
+          case 'תשלום': return o.pay;
+          case 'הערה': return o.notes;
+          case 'סה״כ ₪': return total;
+          case 'מקור': return 'אתר';
+          case 'מכשיר': return o.device;
+          case 'מזהה': return o.sid;
+          case 'ביקור': return o.visit;
+          case 'הגיע מ': return o.src;
+          default: return o.items[h] || '';
+        }
+      });
+      sh.appendRow(row);
+      SpreadsheetApp.flush();
+      // what is left now = what we just read minus this order (no need to read the whole sheet again)
+      st.breads.forEach(function (b) { if (o.items[b.name]) b.left = Math.max(0, b.left - o.items[b.name]); });
+      if (st.breads.length && st.breads.every(function (b) { return b.left <= 0; })) { st.soldOut = st.open; st.open = false; }
+      putState_(publicState_(st));
     }
-    var sh = ss_().getSheetByName(SH.orders);
-    var header = ensureColumns_(sh, Object.keys(o.items).concat(['מכשיר', 'מזהה', 'ביקור', 'הגיע מ']));
-    var row = header.map(function (h) {
-      switch (h) {
-        case 'זמן': return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
-        case 'תאריך אפייה': return st.bakeDate;
-        case 'שם': return o.name;
-        case 'טלפון': return o.phone;
-        case 'איסוף או חלוקה': return o.delivery;
-        case 'פרוסה': return o.slice;
-        case 'תשלום': return o.pay;
-        case 'הערה': return o.notes;
-        case 'סה״כ ₪': return total;
-        case 'מקור': return 'אתר';
-        case 'מכשיר': return o.device;
-        case 'מזהה': return o.sid;
-        case 'ביקור': return o.visit;
-        case 'הגיע מ': return o.src;
-        default: return o.items[h] || '';
-      }
-    });
-    sh.appendRow(row);
-    SpreadsheetApp.flush();
-    CacheService.getScriptCache().remove(CACHE_KEY);
-    removeDraft_(o.sid);
-    return {ok: true, total: total, state: publicState_(state_())};
   } catch (err) {
     return {ok: false, error: 'server', message: String(err)};
   } finally {
     try { lock.releaseLock(); } catch (e2) {}
   }
+  // after the queue: tidy up the unfinished-carts tab
+  if (short.length) {
+    saveDraft_({sid: o.sid, name: o.name, phone: o.phone, device: o.device, items: o.items, reason: 'אזל בזמן ההזמנה: ' + short.join(', ')});
+    return {ok: false, error: 'stock', short: short, state: publicState_(st)};
+  }
+  try { removeDraftLocked_(o.sid); } catch (e3) {}
+  return {ok: true, total: total, state: publicState_(st)};
+}
+
+// the cached menu says one of the breads is already gone (or ordering is closed): answer at once, no queue
+function quickCheck_(o) {
+  var s;
+  try { s = cachedState_(); } catch (e) { return null; }
+  if (!s || !s.ok) return null;
+  if (!s.open) return null; // let the real check decide (it may have just opened)
+  var byName = {}, short = [];
+  s.breads.forEach(function (b) { byName[b.name] = b; });
+  Object.keys(o.items).forEach(function (name) { var b = byName[name]; if (b && o.items[name] > b.left) short.push(name); });
+  if (!short.length) return null;
+  saveDraft_({sid: o.sid, name: o.name, phone: o.phone, device: o.device, items: o.items, reason: 'אזל בזמן ההזמנה: ' + short.join(', ')});
+  return {ok: false, error: 'stock', short: short, state: s};
+}
+
+// an order with this page id for this bake date is already in the sheet
+function findOrderSid_(st, sid) {
+  if (!sid) return null;
+  var h = st.ordersHeader, c = h.indexOf('מזהה'), t = h.indexOf('סה״כ ₪'), rows = st.ordersData;
+  if (c < 0) return null;
+  for (var i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][c]) === sid && String(rows[i][1]).trim() === st.bakeDate) return {total: t >= 0 ? Number(String(rows[i][t]).replace(/[^\d.]/g, '')) || 0 : 0};
+  }
+  return null;
 }
 
 function validate_(b) {
@@ -136,12 +179,12 @@ function validate_(b) {
 }
 
 // ---------- unfinished carts ----------
-function saveDraft_(b, insideLock) {
+function saveDraft_(b) {
   var sid = clean_(b.sid, 40);
   var items = items_(b.items);
   if (!sid || !Object.keys(items).length) return {ok: true};
-  var lock = insideLock ? null : LockService.getDocumentLock();
-  if (lock && !lock.tryLock(5000)) return {ok: false, error: 'busy'};
+  var lock = LockService.getDocumentLock();
+  if (!lock.tryLock(5000)) return {ok: false, error: 'busy'};
   try {
     var sh = ss_().getSheetByName(SH.drafts) || makeDraftsSheet_();
     var lines = Object.keys(items).map(function (k) { return items[k] + ' ' + k; }).join(', ');
@@ -154,8 +197,14 @@ function saveDraft_(b, insideLock) {
   } catch (err) {
     return {ok: false, error: 'server'};
   } finally {
-    if (lock) try { lock.releaseLock(); } catch (e2) {}
+    try { lock.releaseLock(); } catch (e2) {}
   }
+}
+
+function removeDraftLocked_(sid) {
+  var lock = LockService.getDocumentLock();
+  if (!lock.tryLock(5000)) return;
+  try { removeDraft_(sid); } finally { lock.releaseLock(); }
 }
 
 function removeDraft_(sid) {
@@ -185,10 +234,14 @@ function cachedState_() {
       (s.open && s.closesAt && now >= s.closesAt);
     if (!stale) { s.now = now; return s; }
   }
-  var st = publicState_();
+  return putState_(publicState_());
+}
+
+// keep the public menu in the cache for a few seconds, so the many pages asking "what's left?" don't each read the sheet
+function putState_(st) {
   var ttl = 20;
   if (!st.open && st.opensAt && st.opensAt > Date.now()) ttl = Math.max(1, Math.min(ttl, Math.floor((st.opensAt - Date.now()) / 1000)));
-  try { cache.put(CACHE_KEY, JSON.stringify(st), ttl); } catch (e) {}
+  try { CacheService.getScriptCache().put(CACHE_KEY, JSON.stringify(st), ttl); } catch (e) {}
   return st;
 }
 
@@ -247,7 +300,7 @@ function state_() {
     bakeDate: bakeDate, bakeLabel: label_(bakeDate),
     opensAt: opens ? opens.getTime() : null, opensLabel: opens ? whenLabel_(opens) : '',
     closesAt: closes ? closes.getTime() : null,
-    breads: breads, maxEach: maxEach_(set),
+    breads: breads, maxEach: maxEach_(set), ordersData: data, ordersHeader: header,
     bit: set['מספר ביט'] || '', bitLink: set['קישור ביט'] || '', paybox: set['קישור פייבוקס'] || '',
     whatsapp: set['וואטסאפ'] || '', notice: set['הודעה בדף'] || '',
     msgBefore: set[MSGS[0][0]] || '', msgClosed: set[MSGS[1][0]] || '', msgSoldOut: set[MSGS[2][0]] || ''
